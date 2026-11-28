@@ -74,6 +74,15 @@ describe('family lock', () => {
     expect(normalizeFamily('theater')).toBe('warfront')
   })
 
+  it('recognizes codemaster family', () => {
+    expect(normalizeFamily('codemaster')).toBe('codemaster')
+    expect(resolveTableFamily('codemaster')).toBe('codemaster')
+    expect(familyHintPresent('codemaster')).toBe(true)
+    expect(normalizeFamily('code-master')).toBe('codemaster')
+    expect(normalizeFamily('mastermind')).toBe('codemaster')
+    expect(normalizeFamily('cm')).toBe('codemaster')
+  })
+
   it('detects whether a real family hint exists', () => {
     expect(familyHintPresent(undefined, '')).toBe(false)
     expect(familyHintPresent('rummy')).toBe(true)

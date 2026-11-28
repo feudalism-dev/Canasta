@@ -11,6 +11,7 @@ export type GameFamily =
   | 'rowshambo'
   | 'battlefleet'
   | 'warfront'
+  | 'codemaster'
 
 /** All hub-selectable families (picker order). */
 export const GAME_FAMILIES: GameFamily[] = [
@@ -24,6 +25,7 @@ export const GAME_FAMILIES: GameFamily[] = [
   'rowshambo',
   'battlefleet',
   'warfront',
+  'codemaster',
 ]
 
 const FAMILY_ALIASES: Record<string, GameFamily> = {
@@ -51,6 +53,11 @@ const FAMILY_ALIASES: Record<string, GameFamily> = {
   theater: 'warfront',
   theatercommand: 'warfront',
   'theater-command': 'warfront',
+  codemaster: 'codemaster',
+  'code-master': 'codemaster',
+  code_master: 'codemaster',
+  mastermind: 'codemaster',
+  cm: 'codemaster',
 }
 
 function lookupFamily(s: string): GameFamily | null {
@@ -96,6 +103,7 @@ export function familyLabel(family: GameFamily): string {
   if (family === 'rowshambo') return 'Row! Sham! Bo!'
   if (family === 'battlefleet') return 'Battle Fleet'
   if (family === 'warfront') return 'Warfront'
+  if (family === 'codemaster') return 'Code Master'
   return 'Canasta'
 }
 
@@ -138,6 +146,8 @@ export function familyAdSrc(family: GameFamily): string {
       return `${base}assets/battlefleet_ad.png`
       case 'warfront':
       return `${base}assets/warfront_ad.svg`
+      case 'codemaster':
+      return `${base}assets/codemaster_ad.svg`
       default:
       return `${base}assets/canasta_ad.jpg`
   }

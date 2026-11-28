@@ -1,0 +1,325 @@
+.cm-root {
+  --cm-ink: #f3efe6;
+  --cm-ink-dim: rgba(243, 239, 230, 0.72);
+  --cm-panel: #1a1510;
+  --cm-panel-2: #241c14;
+  --cm-line: rgba(212, 175, 110, 0.35);
+  --cm-accent: #d4af6e;
+  --cm-exact: #f0f0f0;
+  --cm-near: transparent;
+  --cm-near-ring: #f0f0f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 0;
+  height: 100%;
+  color: var(--cm-ink);
+  font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+}
+
+.cm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--cm-line);
+  padding-bottom: 0.35rem;
+}
+
+.cm-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cm-accent);
+}
+
+.cm-msg {
+  font-size: 0.78rem;
+  color: var(--cm-ink-dim);
+  flex: 1;
+  min-width: 10rem;
+}
+
+.cm-quit {
+  appearance: none;
+  border: 1px solid var(--cm-line);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--cm-ink-dim);
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.cm-quit:hover {
+  color: var(--cm-ink);
+  border-color: var(--cm-accent);
+}
+
+.cm-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
+  gap: 0.55rem;
+  min-height: 0;
+  flex: 1;
+}
+
+.cm-board {
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(212, 175, 110, 0.08), transparent 45%),
+    linear-gradient(165deg, var(--cm-panel-2), var(--cm-panel));
+  border: 1px solid var(--cm-line);
+  border-radius: 4px;
+  padding: 0.65rem;
+  overflow: auto;
+  min-height: 0;
+}
+
+.cm-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.cm-row {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.cm-row-num {
+  font-size: 0.68rem;
+  color: var(--cm-ink-dim);
+  text-align: right;
+}
+
+.cm-pegs {
+  display: flex;
+  gap: 0.28rem;
+  flex-wrap: wrap;
+}
+
+.cm-peg {
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.25);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #111;
+}
+
+.cm-peg.empty {
+  background: rgba(255, 255, 255, 0.06);
+  border-style: dashed;
+  color: transparent;
+}
+
+.cm-peg.sym-red { background: #c0392b; color: #fff; }
+.cm-peg.sym-blue { background: #2980b9; color: #fff; }
+.cm-peg.sym-green { background: #27ae60; color: #fff; }
+.cm-peg.sym-yellow { background: #f1c40f; }
+.cm-peg.sym-purple { background: #8e44ad; color: #fff; }
+.cm-peg.sym-orange { background: #e67e22; }
+.cm-peg.sym-cyan { background: #1abc9c; }
+.cm-peg.sym-pink { background: #e84393; color: #fff; }
+.cm-peg.sym-letter,
+.cm-peg.sym-digit {
+  background: #ece6d8;
+  font-family: "Consolas", "Courier New", monospace;
+}
+
+.cm-marks {
+  display: grid;
+  grid-template-columns: repeat(2, 0.55rem);
+  gap: 0.15rem;
+  min-width: 1.4rem;
+}
+
+.cm-mark {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  border: 1px solid var(--cm-near-ring);
+}
+
+.cm-mark.exact {
+  background: var(--cm-exact);
+  border-color: var(--cm-exact);
+}
+
+.cm-mark.near {
+  background: var(--cm-near);
+}
+
+.cm-mark.blank {
+  opacity: 0.25;
+}
+
+.cm-draft {
+  margin-top: 0.75rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(212, 175, 110, 0.2);
+}
+
+.cm-draft-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cm-accent);
+  margin-bottom: 0.35rem;
+}
+
+.cm-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin: 0.45rem 0 0.55rem;
+}
+
+.cm-palette button {
+  appearance: none;
+  padding: 0;
+  border: 2px solid transparent;
+  background: transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.cm-palette button.is-on {
+  border-color: var(--cm-accent);
+}
+
+.cm-palette .cm-peg {
+  width: 1.7rem;
+  height: 1.7rem;
+  cursor: pointer;
+}
+
+.cm-draft-slots button {
+  appearance: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.cm-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.cm-actions button {
+  appearance: none;
+  border: 1px solid var(--cm-line);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--cm-ink);
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.cm-actions button.primary {
+  background: linear-gradient(180deg, #d4af6e, #a48438);
+  color: #1a1208;
+  border-color: #e8d090;
+  font-weight: 700;
+}
+
+.cm-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cm-side {
+  background: linear-gradient(180deg, var(--cm-panel-2), var(--cm-panel));
+  border: 1px solid var(--cm-line);
+  border-radius: 4px;
+  padding: 0.55rem;
+  overflow: auto;
+  min-height: 0;
+}
+
+.cm-side h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cm-accent);
+}
+
+.cm-scores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.cm-scores li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.35rem 0.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  font-size: 0.78rem;
+}
+
+.cm-scores li.is-turn {
+  border-color: var(--cm-accent);
+}
+
+.cm-scores li.is-out {
+  opacity: 0.5;
+}
+
+.cm-secret {
+  margin-top: 0.75rem;
+  font-size: 0.78rem;
+  color: var(--cm-ink-dim);
+}
+
+.cm-end-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+
+.cm-end-actions button {
+  appearance: none;
+  border: 1px solid var(--cm-line);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--cm-ink);
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.cm-end-actions button.primary {
+  background: linear-gradient(180deg, #d4af6e, #a48438);
+  color: #1a1208;
+  border-color: #e8d090;
+  font-weight: 700;
+}
+
+@media (max-width: 720px) {
+  .cm-layout {
+    grid-template-columns: 1fr;
+  }
+}

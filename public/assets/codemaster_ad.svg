@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#241c14"/>
+      <stop offset="100%" stop-color="#0f0c09"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <text x="40" y="70" fill="#d4af6e" font-family="Georgia, serif" font-size="42" letter-spacing="6">CODE MASTER</text>
+  <text x="42" y="108" fill="#f3efe6" fill-opacity="0.7" font-family="Segoe UI, sans-serif" font-size="18">Crack the code · exact &amp; near</text>
+  <g transform="translate(40 160)">
+    <circle cx="28" cy="28" r="26" fill="#c0392b"/>
+    <circle cx="96" cy="28" r="26" fill="#2980b9"/>
+    <circle cx="164" cy="28" r="26" fill="#27ae60"/>
+    <circle cx="232" cy="28" r="26" fill="#f1c40f"/>
+    <circle cx="300" cy="28" r="26" fill="#8e44ad"/>
+    <circle cx="368" cy="28" r="26" fill="#e67e22"/>
+  </g>
+  <g transform="translate(40 250)">
+    <circle cx="10" cy="10" r="8" fill="#f0f0f0"/>
+    <circle cx="34" cy="10" r="8" fill="none" stroke="#f0f0f0" stroke-width="2"/>
+    <circle cx="58" cy="10" r="8" fill="#f0f0f0"/>
+    <circle cx="82" cy="10" r="8" fill="none" stroke="#f0f0f0" stroke-width="2"/>
+    <text x="110" y="16" fill="#f3efe6" fill-opacity="0.65" font-family="Segoe UI, sans-serif" font-size="16">exact · near</text>
+  </g>
+</svg>

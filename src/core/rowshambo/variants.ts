@@ -64,7 +64,7 @@ export function rowShamBoTip(v: RowShamBoVariant): string {
   if (v === 'elements') {
     return '64-card deck: Rock/Paper/Scissors/Dynamite plus Water, Earth, and Fire. Check the beat key.'
   }
-  return 'Pass once on turn 1. Fight direction re-rolls every round. Draw → play → duel until the deck is gone. First to the match score wins.'
+  return 'Pass once on turn 1. With 3–4 players, fight direction re-rolls each round (skipped in 2p). Draw → play → duel until the deck is gone. First to the match score wins.'
 }
 
 /** Compact “what beats what” lines for the in-game key panel. */

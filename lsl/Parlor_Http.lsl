@@ -85,6 +85,7 @@ string normFamily(string raw)
     if (raw == "phase_it" || raw == "phase-it") return "phaseit";
     if (raw == "yahtzee") return "yotsy";
     if (raw == "rsb" || raw == "row-sham-bo" || raw == "row_sham_bo") return "rowshambo";
+    if (raw == "code-master" || raw == "code_master" || raw == "mastermind" || raw == "cm") return "codemaster";
     return sanitizeFamilySlug(raw);
 }
 

@@ -17,25 +17,19 @@ describe('rowshambo rules', () => {
     expect(kinds.has('fire')).toBe(true)
   })
 
-  it('deals 5, direction once, pass once, then play', () => {
+  it('2p skips direction spin, then pass once, then play', () => {
     let state = createRowShamBoMatch(['You', 'Bot'], [false, true], 'classic', 100, 42)
     expect(state.players[0]!.hand).toHaveLength(5)
     expect(state.players[1]!.hand).toHaveLength(5)
     expect(state.stock.length).toBe(52 - 10)
     expect(state.direction).toBeTruthy()
-    expect(state.phase).toBe('chooseDir')
+    // 2 players: CW/CCW are identical — no randomizer pause.
+    expect(state.phase).toBe('pass')
     expect(state.passedThisGame).toBe(false)
     const dir = state.direction
 
-    const ack = applyRowShamBoMove(state, { t: 'ackDir' })
-    expect(ack.ok).toBe(true)
-    if (!ack.ok) return
-    state = ack.state
-    expect(state.phase).toBe('pass')
-
     const card = state.players[0]!.hand[0]!
     const beforeIds = state.players[0]!.hand.map((c) => c.id).sort()
-    const botGave = state.players[1]!.hand[0]! // bot auto-picks random; capture all bot ids
     const botIdsBefore = new Set(state.players[1]!.hand.map((c) => c.id))
     const pass = applyRowShamBoMove(state, { t: 'pass', cardId: card.id })
     expect(pass.ok).toBe(true)
@@ -48,12 +42,16 @@ describe('rowshambo rules', () => {
     const afterIds = pass.state.players[0]!.hand.map((c) => c.id).sort()
     expect(afterIds).not.toEqual(beforeIds)
     expect(afterIds.includes(card.id)).toBe(false)
-    // Human received exactly one card that was in the bot's hand before the exchange.
     const gained = afterIds.filter((id) => !beforeIds.includes(id))
     expect(gained).toHaveLength(1)
     expect(botIdsBefore.has(gained[0]!)).toBe(true)
     expect(pass.state.players[0]!.receivedCardId).toBe(gained[0])
-    void botGave
+  })
+
+  it('3p still spins for direction', () => {
+    const state = createRowShamBoMatch(['A', 'B', 'C'], [false, true, true], 'classic', 100, 42)
+    expect(state.phase).toBe('chooseDir')
+    expect(state.direction).toBeTruthy()
   })
 
   it('swaps concrete cards CW for 3 players', () => {
@@ -87,13 +85,10 @@ describe('rowshambo rules', () => {
     expect(state.players[0]!.hand.some((c) => c.id === aPass)).toBe(false)
   })
 
-  it('re-rolls fight direction each round and skips pass after turn 1', () => {
+  it('2p later rounds skip direction and go straight to play', () => {
     let state = createRowShamBoMatch(['You', 'Bot'], [false, true], 'classic', 100, 7)
-    let res = applyRowShamBoMove(state, { t: 'ackDir' })
-    expect(res.ok).toBe(true)
-    if (!res.ok) return
-    state = res.state
-    res = applyRowShamBoMove(state, { t: 'pass', cardId: state.players[0]!.hand[0]!.id })
+    expect(state.phase).toBe('pass')
+    let res = applyRowShamBoMove(state, { t: 'pass', cardId: state.players[0]!.hand[0]!.id })
     expect(res.ok).toBe(true)
     if (!res.ok) return
     state = res.state
@@ -113,16 +108,10 @@ describe('rowshambo rules', () => {
     expect(res.ok).toBe(true)
     if (!res.ok) return
     state = res.state
-    expect(state.phase).toBe('chooseDir')
+    expect(state.phase).toBe('play')
     expect(state.passedThisGame).toBe(true)
     expect(state.handNumber).toBe(2)
     expect(state.direction).toBeTruthy()
-    res = applyRowShamBoMove(state, { t: 'ackDir' })
-    expect(res.ok).toBe(true)
-    if (!res.ok) return
-    state = res.state
-    expect(state.phase).toBe('play')
-    expect(state.passedThisGame).toBe(true)
   })
 
   it('ignores a second ackResolve that arrives too quickly', () => {
@@ -201,15 +190,11 @@ describe('rowshambo rules', () => {
 
   it('ignores premature timeout while the action deadline is still in the future', () => {
     let state = createRowShamBoMatch(['You', 'Bot'], [false, true], 'classic', 100, 3)
-    let res = applyRowShamBoMove(state, { t: 'ackDir' })
-    expect(res.ok).toBe(true)
-    if (!res.ok) return
-    state = res.state
     expect(state.phase).toBe('pass')
     expect(state.actionDeadline).toBeGreaterThan(Date.now() + 50_000)
     const handBefore = state.players[0]!.hand.map((c) => c.id).slice().sort()
     const dl = state.actionDeadline
-    res = applyRowShamBoMove(state, { t: 'timeout' })
+    let res = applyRowShamBoMove(state, { t: 'timeout' })
     expect(res.ok).toBe(true)
     if (!res.ok) return
     state = res.state
@@ -221,11 +206,9 @@ describe('rowshambo rules', () => {
 
   it('auto-picks the human only after the action deadline has expired', () => {
     let state = createRowShamBoMatch(['You', 'Bot'], [false, true], 'classic', 100, 3)
-    let res = applyRowShamBoMove(state, { t: 'ackDir' })
-    expect(res.ok).toBe(true)
-    if (!res.ok) return
-    state = { ...res.state, actionDeadline: Date.now() - 1 }
-    res = applyRowShamBoMove(state, { t: 'timeout' })
+    expect(state.phase).toBe('pass')
+    state = { ...state, actionDeadline: Date.now() - 1 }
+    const res = applyRowShamBoMove(state, { t: 'timeout' })
     expect(res.ok).toBe(true)
     if (!res.ok) return
     expect(res.state.players[0]!.passCardId).toBeTruthy()

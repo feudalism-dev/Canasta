@@ -19,6 +19,8 @@ import { BattleFleetBoard } from './ui/BattleFleetBoard'
 import { BattleFleetSetup } from './ui/BattleFleetSetup'
 import { WarfrontBoard } from './ui/WarfrontBoard'
 import { WarfrontSetup } from './ui/WarfrontSetup'
+import { CodeMasterBoard } from './ui/CodeMasterBoard'
+import { CodeMasterSetup } from './ui/CodeMasterSetup'
 import { SlTableScreens } from './ui/SlTableScreens'
 import { ParkedHud } from './ui/ParkedHud'
 import { Scoreboard } from './ui/Scoreboard'
@@ -33,6 +35,7 @@ import type { YotsyVariant } from './core/yotsy/types'
 import type { RowShamBoVariant } from './core/rowshambo/types'
 import type { BattleFleetDifficulty, BattleFleetMode } from './core/battlefleet/types'
 import type { WarfrontAlign, WarfrontDifficulty, WarfrontTheater } from './core/warfront/types'
+import type { CodeMasterVariant } from './core/codemaster/types'
 import { ToastManager, useToasts } from './ui/ToastManager'
 import { addCardToGroups, addRankToGroups } from './ui/meldSelect'
 import { resumeSolo, startSolo, soloSeatCount, type LocalControllers } from './ui/localSession'
@@ -96,6 +99,7 @@ import { startYotsySolo, type YotsyLocalSession } from './ui/yotsyLocalSession'
 import { startRowShamBoSolo, type RowShamBoLocalSession } from './ui/rowshamboLocalSession'
 import { startBattleFleetSolo, type BattleFleetLocalSession } from './ui/battlefleetLocalSession'
 import { startWarfrontSolo, type WarfrontLocalSession } from './ui/warfrontLocalSession'
+import { startCodeMasterSolo, type CodeMasterLocalSession } from './ui/codemasterLocalSession'
 import {
   clearMatchResume,
   loadMatchResume,
@@ -154,6 +158,7 @@ function AppInner() {
   const urlPlayRowshambo = urlPlay === 'rowshambo'
   const urlPlayBattleFleet = urlPlay === 'battlefleet'
   const urlPlayWarfront = urlPlay === 'warfront'
+  const urlPlayCodeMaster = urlPlay === 'codemaster'
   const [screen, setScreen] = useState<Screen>(
     tableHud || seatedBrowser
       ? 'sl'
@@ -165,7 +170,8 @@ function AppInner() {
           urlPlayYotsy ||
           urlPlayRowshambo ||
           urlPlayBattleFleet ||
-          urlPlayWarfront
+          urlPlayWarfront ||
+          urlPlayCodeMaster
         ? 'game'
         : 'menu',
   )
@@ -177,6 +183,7 @@ function AppInner() {
       const play = params.get('play')
       if (play === 'battlefleet') return 'battlefleet'
       if (play === 'warfront') return 'warfront'
+      if (play === 'codemaster') return 'codemaster'
       if (play === 'rowshambo') return 'rowshambo'
       if (play === 'yotsy') return 'yotsy'
       if (play === 'phaseit') return 'phaseit'
@@ -242,6 +249,11 @@ function AppInner() {
   const [warfrontLocal, setWarfrontLocal] = useState<WarfrontLocalSession | null>(null)
   const [warfrontPeer, setWarfrontPeer] = useState<WarfrontPeerSession | null>(null)
   const [warfrontError, setWarfrontError] = useState<string | null>(null)
+  const [codemasterVariant, setCodemasterVariant] = useState<CodeMasterVariant>('classic')
+  const [codemasterPlayerCount, setCodemasterPlayerCount] = useState(1)
+  const [codemasterPlay, setCodemasterPlay] = useState(urlPlayCodeMaster)
+  const [codemasterLocal, setCodemasterLocal] = useState<CodeMasterLocalSession | null>(null)
+  const [codemasterError, setCodemasterError] = useState<string | null>(null)
   const [partnership, setPartnership] = useState(true)
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal')
   const [house, setHouse] = useState<HouseRules>({ ...DEFAULT_HOUSE })
@@ -371,6 +383,8 @@ function AppInner() {
       warfrontPlay ||
       Boolean(warfrontLocal) ||
       Boolean(warfrontPeer)
+    const codemasterUi =
+      family === 'codemaster' || codemasterPlay || Boolean(codemasterLocal)
     const hideCanastaChrome =
       rummyUi ||
       trickUi ||
@@ -380,7 +394,8 @@ function AppInner() {
       yotsyUi ||
       rowshamboUi ||
       battlefleetUi ||
-      warfrontUi
+      warfrontUi ||
+      codemasterUi
     return (
       <div className="app-frame" style={{ '--felt': '#0c1f18' } as CSSProperties}>
         <AppChrome
@@ -457,7 +472,9 @@ function AppInner() {
               battlefleetPeer?.state ||
               warfrontPlay ||
               warfrontLocal ||
-              warfrontPeer?.state)
+              warfrontPeer?.state ||
+              codemasterPlay ||
+              codemasterLocal)
               ? () => void leaveToMenu(true)
               : undefined
           }
@@ -491,7 +508,8 @@ function AppInner() {
         battlefleetLocal ||
         battlefleetPeer?.state ||
         warfrontLocal ||
-        warfrontPeer?.state) &&
+        warfrontPeer?.state ||
+        codemasterLocal) &&
       screen === 'sl'
     )
       setScreen('game')
@@ -516,6 +534,7 @@ function AppInner() {
     screen,
     warfrontLocal,
     warfrontPeer?.state,
+    codemasterLocal,
     tick,
   ])
 
@@ -623,6 +642,11 @@ function AppInner() {
     if (!warfrontLocal) return
     return warfrontLocal.onChange(() => setTick((t) => t + 1))
   }, [warfrontLocal])
+
+  useEffect(() => {
+    if (!codemasterLocal) return
+    return codemasterLocal.onChange(() => setTick((t) => t + 1))
+  }, [codemasterLocal])
 
   useEffect(() => {
     if (!rowshamboPeer) return
@@ -809,6 +833,58 @@ function AppInner() {
     warfrontPeer?.destroy()
     battlefleetLocal?.destroy()
     battlefleetPeer?.destroy()
+    codemasterLocal?.destroy()
+    setCodemasterLocal(null)
+    setCodemasterPlay(false)
+    if (fam === 'codemaster') {
+      const n = codemasterPlayerCount
+      if (tableHud && slBoot?.slCap) {
+        try {
+          await tableClaimSolo(slBoot.slCap, slBoot.uid, slBoot.seat, Math.max(1, n))
+        } catch (e) {
+          push(e instanceof Error ? e.message : 'Could not claim table')
+        }
+      }
+      const ctrl = startCodeMasterSolo(name, n, codemasterVariant)
+      setLocal(null)
+      setPeer(null)
+      setRummyPeer(null)
+      setRummyLocal(null)
+      setTrickPeer(null)
+      setTrickLocal(null)
+      setIchiPeer(null)
+      setIchiLocal(null)
+      setSkippoPeer(null)
+      setSkippoLocal(null)
+      setPhaseitPeer(null)
+      setPhaseitLocal(null)
+      setYotsyPeer(null)
+      setYotsyLocal(null)
+      setRowshamboPeer(null)
+      setRowshamboLocal(null)
+      setBattlefleetPeer(null)
+      setBattlefleetLocal(null)
+      setWarfrontPeer(null)
+      setWarfrontLocal(null)
+      setCodemasterLocal(ctrl)
+      setCodemasterError(null)
+      setRummyPlay(false)
+      setTrickPlay(false)
+      setIchiPlay(false)
+      setSkippoPlay(false)
+      setPhaseitPlay(false)
+      setYotsyPlay(false)
+      setRowshamboPlay(false)
+      setBattlefleetPlay(false)
+      setWarfrontPlay(false)
+      setCodemasterPlay(true)
+      slMatchKind.current = tableHud ? 'solo' : 'none'
+      setScreen('game')
+      push(
+        `Code Master · ${codemasterVariant} — ${n} player${n === 1 ? '' : 's'}.`,
+      )
+      return
+    }
     if (fam === 'warfront') {
       const n = warfrontAlign === 'teams' ? 4 : warfrontPlayerCount
       if (tableHud && slBoot?.slCap) {
@@ -1260,6 +1336,7 @@ function AppInner() {
     warfrontPeer?.destroy()
     battlefleetLocal?.destroy()
     battlefleetPeer?.destroy()
+    codemasterLocal?.destroy()
     setPeer(null)
     setLocal(null)
     setRummyPeer(null)
@@ -1282,6 +1359,8 @@ function AppInner() {
     setWarfrontLocal(null)
     setWarfrontPeer(null)
     setWarfrontPlay(false)
+    setCodemasterLocal(null)
+    setCodemasterPlay(false)
     setRummyPlay(false)
     setTrickPlay(false)
     setIchiPlay(false)
@@ -2336,6 +2415,47 @@ function AppInner() {
           setCoachTips(on)
         }}
       />,
+    )
+  }
+
+  if (codemasterLocal || (codemasterPlay && screen === 'game')) {
+    if (codemasterLocal?.state) {
+      const localId =
+        codemasterLocal.state.players[codemasterLocal.localIndex]?.id ?? 'p0'
+      return wrap(
+        <CodeMasterBoard
+          state={codemasterLocal.state}
+          localPlayerId={localId}
+          error={codemasterError}
+          onNewMatch={() => {
+            codemasterLocal.newMatch()
+            setCodemasterError(null)
+            setTick((t) => t + 1)
+          }}
+          onLeave={() => void leaveToMenu(true)}
+          onMove={(move) => {
+            const res = codemasterLocal.submit(move)
+            if (!res.ok) setCodemasterError(res.error)
+            else setCodemasterError(null)
+            setTick((t) => t + 1)
+          }}
+        />,
+      )
+    }
+    return wrap(
+      <div style={{ padding: '1rem' }}>
+        <h2>Code Master</h2>
+        <CodeMasterSetup
+          playerCount={codemasterPlayerCount}
+          onPlayerCount={setCodemasterPlayerCount}
+          variant={codemasterVariant}
+          onVariant={setCodemasterVariant}
+          onStartSolo={() => {
+            setFamily('codemaster')
+            void startLocal('codemaster')
+          }}
+        />
+      </div>,
     )
   }
 

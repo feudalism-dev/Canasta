@@ -111,11 +111,15 @@ export function pickDirection(seed: number): RowShamBoDirection {
   return seed % 2 === 0 ? 'cw' : 'ccw'
 }
 
+/** True when CW/CCW are identical (one neighbor each way). */
+export function directionIsNoOp(playerCount: number): boolean {
+  return playerCount <= 2
+}
+
 /** Game open: randomize direction for the once-per-game pass (and round 1 fights). */
 export function startGame(state: RowShamBoState, seed: number): RowShamBoState {
   const next = cloneRowShamBo(state)
   next.direction = pickDirection(seed)
-  next.phase = 'chooseDir'
   next.passedThisGame = false
   next.handNumber = 0
   next.resolveSteps = []
@@ -132,8 +136,21 @@ export function startGame(state: RowShamBoState, seed: number): RowShamBoState {
     pl.playCardId = null
   }
   const label = rowShamBoVariantLabel(next.config.variant)
-  const dir = directionLabel(next.direction)
   const lead = next.players[next.button]!
+  if (directionIsNoOp(next.players.length)) {
+    // 2p: CW/CCW are the same — skip the randomizer spin.
+    drawUpToFive(next)
+    next.phase = 'pass'
+    next.handNumber = 1
+    next.actionDeadline = Date.now() + ACTION_TIMEOUT_MS
+    next.log.push(
+      `Game ${next.gameNumber} — ${label}. 2 players — direction skipped. Button: ${lead.name}.`,
+    )
+    next.lastMessage = `Pass once this game, then fight. ${lead.name} has the button.`
+    return next
+  }
+  next.phase = 'chooseDir'
+  const dir = directionLabel(next.direction)
   next.log.push(
     `Game ${next.gameNumber} — ${label}. Pass/fight direction: ${dir}. Button: ${lead.name}.`,
   )
@@ -146,7 +163,6 @@ export function startRound(state: RowShamBoState, seed = Date.now()): RowShamBoS
   const next = cloneRowShamBo(state)
   next.handNumber += 1
   next.direction = pickDirection(seed)
-  next.phase = 'chooseDir'
   next.resolveSteps = []
   next.resolveStepIndex = -1
   next.resolveSubphase = 'idle'
@@ -160,8 +176,17 @@ export function startRound(state: RowShamBoState, seed = Date.now()): RowShamBoS
     pl.receivedCardId = null
     pl.playCardId = null
   }
-  const dir = directionLabel(next.direction)
   const lead = next.players[next.button]!
+  if (directionIsNoOp(next.players.length)) {
+    drawUpToFive(next)
+    next.phase = 'play'
+    next.actionDeadline = Date.now() + ACTION_TIMEOUT_MS
+    next.log.push(`Round ${next.handNumber} — 2 players, direction skipped. Button: ${lead.name}.`)
+    next.lastMessage = `Round ${next.handNumber} — select a card to play face-down.`
+    return next
+  }
+  next.phase = 'chooseDir'
+  const dir = directionLabel(next.direction)
   next.log.push(`Round ${next.handNumber} — fight direction: ${dir}. Button: ${lead.name}.`)
   next.lastMessage = `Randomizer… ${dir}! Round ${next.handNumber} — ready to fight.`
   return next
