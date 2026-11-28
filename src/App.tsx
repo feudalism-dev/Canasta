@@ -442,7 +442,22 @@ function AppInner() {
               ichiPeer?.state ||
               skippoPlay ||
               skippoLocal ||
-              skippoPeer?.state)
+              skippoPeer?.state ||
+              phaseitPlay ||
+              phaseitLocal ||
+              phaseitPeer?.state ||
+              yotsyPlay ||
+              yotsyLocal ||
+              yotsyPeer?.state ||
+              rowshamboPlay ||
+              rowshamboLocal ||
+              rowshamboPeer?.state ||
+              battlefleetPlay ||
+              battlefleetLocal ||
+              battlefleetPeer?.state ||
+              warfrontPlay ||
+              warfrontLocal ||
+              warfrontPeer?.state)
               ? () => void leaveToMenu(true)
               : undefined
           }
@@ -2394,6 +2409,7 @@ function AppInner() {
                 }
               : undefined
           }
+          onLeave={() => void leaveToMenu(true)}
           onMove={(move) => {
             const res = bfCtrl.submit(move)
             if (!res.ok) setBattlefleetError(res.error)

@@ -34,6 +34,8 @@ type Props = {
   localPlayerId: string
   onMove: (move: BattleFleetMove) => void
   onNewMatch?: () => void
+  /** Leave match and return to parlor / game menu. */
+  onLeave?: () => void
   error?: string | null
 }
 
@@ -63,6 +65,7 @@ export function BattleFleetBoard({
   localPlayerId,
   onMove,
   onNewMatch,
+  onLeave,
   error,
 }: Props) {
   const [selectedKind, setSelectedKind] = useState<ShipKind>('carrier')
@@ -336,6 +339,11 @@ export function BattleFleetBoard({
             {error ? error : view.public.lastMessage}
           </div>
         )}
+        {onLeave ? (
+          <button type="button" className="bf-quit" onClick={onLeave}>
+            Quit to Menu
+          </button>
+        ) : null}
       </div>
       <div className="bf-layout">
         <div className="bf-board-wrap">
@@ -604,11 +612,18 @@ export function BattleFleetBoard({
                   </tbody>
                 </table>
               </div>
-              {onNewMatch && (
-                <button type="button" className="bf-primary" onClick={onNewMatch}>
-                  New match
-                </button>
-              )}
+              <div className="bf-end-actions">
+                {onNewMatch ? (
+                  <button type="button" className="bf-primary" onClick={onNewMatch}>
+                    New match
+                  </button>
+                ) : null}
+                {onLeave ? (
+                  <button type="button" className="bf-quit-block" onClick={onLeave}>
+                    Quit to Menu
+                  </button>
+                ) : null}
+              </div>
             </section>
           )}
 
@@ -662,12 +677,6 @@ export function BattleFleetBoard({
                 })}
               </ul>
             </section>
-          )}
-
-          {state.phase !== 'gameEnd' && onNewMatch && (
-            <button type="button" onClick={onNewMatch}>
-              New match
-            </button>
           )}
         </aside>
       </div>

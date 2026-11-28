@@ -62,13 +62,47 @@
 .bf-header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
   flex-shrink: 0;
   border-bottom: 1px solid var(--bf-brass-dim);
   padding-bottom: 0.3rem;
   background: linear-gradient(90deg, rgba(212, 181, 106, 0.06), transparent 40%);
+}
+
+.bf-quit,
+.bf-quit-block {
+  appearance: none;
+  border: 1px solid rgba(180, 160, 100, 0.45);
+  background: rgba(8, 18, 28, 0.85);
+  color: var(--bf-ink-dim);
+  font: inherit;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  padding: 0.28rem 0.55rem;
+  border-radius: 3px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bf-quit:hover,
+.bf-quit-block:hover {
+  color: var(--bf-ink);
+  border-color: var(--bf-brass);
+}
+
+.bf-end-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.bf-quit-block {
+  width: 100%;
+  text-align: center;
+  padding: 0.45rem 0.65rem;
 }
 
 /* Sink announcement — lives in the header bar, never over the grid */
