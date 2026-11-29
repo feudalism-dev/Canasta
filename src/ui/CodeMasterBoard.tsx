@@ -26,18 +26,47 @@ function pegClass(symbol: CodeMasterSymbol | null | undefined, variant: CodeMast
   return `cm-peg sym-${symbol}`
 }
 
-function MarkGrid({ exact, near, slots }: { exact: number; near: number; slots: number }) {
+/** Stable scramble so key-peg holes never line up with code slots. */
+function scrambleMarks(
+  cells: Array<'exact' | 'near' | 'blank'>,
+  seed: number,
+): Array<'exact' | 'near' | 'blank'> {
+  const out = cells.slice()
+  let s = (seed ^ (out.length * 2654435761)) >>> 0
+  for (let i = out.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+    const j = s % (i + 1)
+    const tmp = out[i]!
+    out[i] = out[j]!
+    out[j] = tmp
+  }
+  return out
+}
+
+function MarkGrid({
+  exact,
+  near,
+  slots,
+  seed = 0,
+}: {
+  exact: number
+  near: number
+  slots: number
+  seed?: number
+}) {
+  // Counts only — pin placement is scrambled and does not map to code positions.
   const cells: Array<'exact' | 'near' | 'blank'> = []
   for (let i = 0; i < exact; i++) cells.push('exact')
   for (let i = 0; i < near; i++) cells.push('near')
   while (cells.length < slots) cells.push('blank')
+  const shown = scrambleMarks(cells, seed + exact * 17 + near * 31)
   return (
     <div
       className="cm-marks"
-      aria-label={`${exact} black (right place), ${near} white (wrong place)`}
-      title={`${exact} black · ${near} white`}
+      aria-label={`${exact} black, ${near} white — pin positions do not match code slots`}
+      title={`${exact} black · ${near} white (order unrelated to slots)`}
     >
-      {cells.map((k, i) => (
+      {shown.map((k, i) => (
         <span key={i} className={`cm-mark ${k}`} />
       ))}
     </div>
@@ -105,11 +134,12 @@ export function CodeMasterBoard({
         <div className="cm-board">
           <div className="cm-legend" aria-label="Peg legend">
             <span className="cm-legend-item">
-              <span className="cm-mark exact" /> Black = right symbol, right slot
+              <span className="cm-mark exact" /> Black = that many right symbol + right slot
             </span>
             <span className="cm-legend-item">
-              <span className="cm-mark near" /> White = right symbol, wrong slot
+              <span className="cm-mark near" /> White = that many right symbol, wrong slot
             </span>
+            <span className="cm-legend-item">Pin positions do not match code slots</span>
             {!state.config.house.allowDuplicates ? (
               <span className="cm-legend-item">House: no duplicate symbols</span>
             ) : null}
@@ -131,7 +161,7 @@ export function CodeMasterBoard({
                     </span>
                   ))}
                 </div>
-                <MarkGrid exact={g.exact} near={g.near} slots={slots} />
+                <MarkGrid exact={g.exact} near={g.near} slots={slots} seed={gi + 1} />
               </div>
             ))}
             {Array.from({ length: emptyRows }, (_, i) => (

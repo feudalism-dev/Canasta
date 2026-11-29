@@ -75,7 +75,8 @@ export function CodeMasterSetup({
         Start solo vs bots
       </button>
       <p style={{ fontSize: '0.8rem', opacity: 0.75, margin: 0 }}>
-        {codeMasterTip(variant)} Black peg = right symbol in the right slot. White peg =
+        {codeMasterTip(variant)} Black/white counts only — pin order does not match slots.
+        Black = right symbol in the right slot. White =
         right symbol, wrong slot. Use <strong>Quit to Menu</strong> anytime.
       </p>
     </div>
