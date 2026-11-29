@@ -1535,6 +1535,9 @@ function AppInner() {
             family !== 'phaseit' &&
             family !== 'yotsy' &&
             family !== 'rowshambo' &&
+            family !== 'battlefleet' &&
+            family !== 'warfront' &&
+            family !== 'codemaster' &&
             loadMatchResume({ uid: slBoot.uid, seat: slBoot.seat, tableId: slBoot.tableId }),
         )}
         ichiVariant={ichiVariant}
@@ -1634,6 +1637,12 @@ function AppInner() {
           setWarfrontDifficulty(d)
           warfrontPeer?.setDifficulty(d)
         }}
+        codemasterVariant={codemasterVariant}
+        onCodemasterVariant={setCodemasterVariant}
+        codemasterPlayerCount={codemasterPlayerCount}
+        onCodemasterPlayerCount={setCodemasterPlayerCount}
+        codemasterHouse={codemasterHouse}
+        onCodemasterHouse={setCodemasterHouse}
         onCreatedMp={async (roomCode) => {
           peer?.destroy()
           local?.destroy()
