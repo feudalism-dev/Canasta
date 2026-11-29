@@ -2,14 +2,22 @@
 
 Break a hidden code before you run out of guesses.
 
-## Feedback
+## Feedback pegs
 
-After each guess you get:
+After each guess you get key pegs (order of pegs does **not** map to slots):
 
-- **Exact** (black / filled) — right symbol in the right slot
-- **Near** (white / hollow) — right symbol in the wrong slot
+- **White** — that many symbols are correct **and** in the correct slot
+- **Black** — that many symbols appear in the secret, but in a **different** slot
 
-Exact matches are scored first; near matches use the leftovers (standard Mastermind marking). Order of near pegs does not encode positions.
+Counting: exact (white) matches are locked first. Remaining guess symbols are then matched against remaining secret symbols by count, so one secret peg cannot score both white and black.
+
+Example: secret `R B G Y`, guess `R G B O` → **1 white** (R), **2 black** (B and G misplaced).
+
+## House rules
+
+| Rule | Default | Notes |
+|------|---------|--------|
+| Allow duplicates | on | When off, the secret and every guess must use unique symbols |
 
 ## Variants
 
@@ -20,12 +28,10 @@ Exact matches are scored first; near matches use the leftovers (standard Masterm
 | Cipher | A–F and 0–9 | 5 | 12 |
 | Digits | 0–9 | 6 | 12 |
 
-Duplicates are allowed in the secret and in guesses.
-
 ## Winning
 
-- First player to score **all Exact** wins.
-- If every player exhausts their guess rows without a crack, the code is revealed and nobody wins (draw), or the closest attempt is noted in the log.
+- First player to score all whites (full exact crack) wins.
+- If every player exhausts their guess rows without a crack, the code is revealed (draw).
 
 ## Solo / bots
 

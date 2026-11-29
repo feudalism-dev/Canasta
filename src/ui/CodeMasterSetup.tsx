@@ -1,4 +1,4 @@
-import type { CodeMasterVariant } from '../core/codemaster/types'
+import type { CodeMasterHouse, CodeMasterVariant } from '../core/codemaster/types'
 import { codeMasterTip, codeMasterVariantOptions } from '../core/codemaster/variants'
 
 type Props = {
@@ -6,6 +6,8 @@ type Props = {
   onPlayerCount: (n: number) => void
   variant: CodeMasterVariant
   onVariant: (v: CodeMasterVariant) => void
+  house: CodeMasterHouse
+  onHouse: (h: CodeMasterHouse) => void
   onStartSolo: () => void
   disabled?: boolean
   busy?: boolean
@@ -16,6 +18,8 @@ export function CodeMasterSetup({
   onPlayerCount,
   variant,
   onVariant,
+  house,
+  onHouse,
   onStartSolo,
   disabled,
   busy,
@@ -51,12 +55,28 @@ export function CodeMasterSetup({
           <option value={4}>4</option>
         </select>
       </label>
+      <fieldset
+        disabled={lockFields}
+        style={{ border: '1px solid rgba(212,175,110,0.35)', borderRadius: 4, padding: '0.45rem 0.55rem' }}
+      >
+        <legend style={{ fontSize: '0.72rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+          House rules
+        </legend>
+        <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.85rem' }}>
+          <input
+            type="checkbox"
+            checked={house.allowDuplicates}
+            onChange={(e) => onHouse({ ...house, allowDuplicates: e.target.checked })}
+          />
+          Allow the same symbol more than once in the code
+        </label>
+      </fieldset>
       <button type="button" disabled={lockStart} onClick={onStartSolo}>
         Start solo vs bots
       </button>
       <p style={{ fontSize: '0.8rem', opacity: 0.75, margin: 0 }}>
-        {codeMasterTip(variant)} First to crack the shared secret wins. Use{' '}
-        <strong>Quit to Menu</strong> anytime.
+        {codeMasterTip(variant)} White peg = right symbol in the right slot. Black peg =
+        right symbol, wrong slot. Use <strong>Quit to Menu</strong> anytime.
       </p>
     </div>
   )

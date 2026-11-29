@@ -1,4 +1,8 @@
-import type { CodeMasterConfig, CodeMasterVariant } from './types'
+import type { CodeMasterConfig, CodeMasterHouse, CodeMasterVariant } from './types'
+
+export const DEFAULT_CODEMASTER_HOUSE: CodeMasterHouse = {
+  allowDuplicates: true,
+}
 
 const CLASSIC_COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange']
 const DELUXE_COLORS = [
@@ -61,8 +65,13 @@ export function codeMasterVariantOptions(): {
 export function codeMasterConfig(
   variant: CodeMasterVariant,
   playerCount: number,
+  house: Partial<CodeMasterHouse> = {},
 ): CodeMasterConfig {
   const n = Math.max(1, Math.min(4, Math.floor(playerCount) || 1))
+  const resolvedHouse: CodeMasterHouse = {
+    ...DEFAULT_CODEMASTER_HOUSE,
+    ...house,
+  }
   if (variant === 'deluxe') {
     return {
       variant,
@@ -70,6 +79,7 @@ export function codeMasterConfig(
       slots: 5,
       maxGuesses: 12,
       alphabet: [...DELUXE_COLORS],
+      house: resolvedHouse,
     }
   }
   if (variant === 'cipher') {
@@ -79,6 +89,7 @@ export function codeMasterConfig(
       slots: 5,
       maxGuesses: 12,
       alphabet: [...CIPHER_ALPHABET],
+      house: resolvedHouse,
     }
   }
   if (variant === 'digits') {
@@ -88,6 +99,7 @@ export function codeMasterConfig(
       slots: 6,
       maxGuesses: 12,
       alphabet: [...DIGIT_ALPHABET],
+      house: resolvedHouse,
     }
   }
   return {
@@ -96,6 +108,7 @@ export function codeMasterConfig(
     slots: 4,
     maxGuesses: 10,
     alphabet: [...CLASSIC_COLORS],
+    house: resolvedHouse,
   }
 }
 

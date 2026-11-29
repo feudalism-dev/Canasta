@@ -21,12 +21,18 @@ export type CodeMasterPlayer = {
   eliminated: boolean
 }
 
+export type CodeMasterHouse = {
+  /** When false, secret and guesses must use each symbol at most once. */
+  allowDuplicates: boolean
+}
+
 export type CodeMasterConfig = {
   variant: CodeMasterVariant
   playerCount: number
   slots: number
   maxGuesses: number
   alphabet: CodeMasterSymbol[]
+  house: CodeMasterHouse
 }
 
 export type CodeMasterState = {

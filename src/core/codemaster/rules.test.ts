@@ -4,7 +4,8 @@ import { applyCodeMasterMove } from './rules'
 import { createCodeMasterMatch } from './state'
 
 describe('codemaster grade', () => {
-  it('scores exact and near without double-counting', () => {
+  it('scores white(exact) then black(near) without double-counting', () => {
+    // 1 white (red), 2 black (blue/green swapped)
     expect(gradeGuess(['red', 'blue', 'green', 'yellow'], ['red', 'green', 'blue', 'orange'])).toEqual(
       { exact: 1, near: 2 },
     )
@@ -13,6 +14,21 @@ describe('codemaster grade', () => {
       exact: 5,
       near: 0,
     })
+  })
+})
+
+describe('codemaster duplicates house rule', () => {
+  it('rejects duplicate guesses when house forbids them', () => {
+    const s = createCodeMasterMatch(['You'], [false], 'classic', 11, {
+      allowDuplicates: false,
+    })
+    expect(new Set(s.secret).size).toBe(s.secret.length)
+    const bad = applyCodeMasterMove(s, {
+      type: 'submitGuess',
+      playerId: 'p0',
+      code: ['red', 'red', 'blue', 'green'],
+    })
+    expect(bad.ok).toBe(false)
   })
 })
 

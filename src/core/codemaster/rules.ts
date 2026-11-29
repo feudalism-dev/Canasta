@@ -59,6 +59,15 @@ export function applyCodeMasterMove(
       return { ok: false, error: `Invalid symbol: ${s}` }
     }
   }
+  if (!next.config.house.allowDuplicates) {
+    const seen = new Set<string>()
+    for (const s of code) {
+      if (seen.has(s)) {
+        return { ok: false, error: 'House rule: no duplicate symbols.' }
+      }
+      seen.add(s)
+    }
+  }
 
   const mark = gradeGuess(next.secret, code)
   pl.guesses.push({ code, exact: mark.exact, near: mark.near })
@@ -71,7 +80,7 @@ export function applyCodeMasterMove(
     return { ok: true, state: next }
   }
 
-  next.lastMessage = `${pl.name}: ${mark.exact} exact, ${mark.near} near.`
+  next.lastMessage = `${pl.name}: ${mark.exact} white, ${mark.near} black.`
   next.log.push(next.lastMessage)
 
   if (pl.guesses.length >= next.config.maxGuesses) {
@@ -96,12 +105,17 @@ export function codeMasterBotGuess(
   const rng = createRng(seed)
   // Prefer a fresh random code; avoid exact repeats of own prior guesses.
   for (let attempt = 0; attempt < 40; attempt++) {
-    const code = randomCode(cfg.alphabet, cfg.slots, (seed + attempt * 97) >>> 0)
+    const code = randomCode(
+      cfg.alphabet,
+      cfg.slots,
+      (seed + attempt * 97) >>> 0,
+      cfg.house.allowDuplicates,
+    )
     const key = code.join('|')
     if (!pl?.guesses.some((g) => g.code.join('|') === key)) return code
     void rng
   }
-  return randomCode(cfg.alphabet, cfg.slots, seed)
+  return randomCode(cfg.alphabet, cfg.slots, seed, cfg.house.allowDuplicates)
 }
 
 export function codeMasterBotShouldAct(state: CodeMasterState): boolean {
@@ -141,5 +155,6 @@ export function resetCodeMasterMatch(
     state.players.map((p) => p.isComputer),
     state.config.variant,
     seed,
+    state.config.house,
   )
 }

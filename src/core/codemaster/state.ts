@@ -1,5 +1,6 @@
 import { codeMasterConfig, codeMasterVariantLabel } from './variants'
 import type {
+  CodeMasterHouse,
   CodeMasterPlayer,
   CodeMasterState,
   CodeMasterSymbol,
@@ -26,13 +27,25 @@ export function randomCode(
   alphabet: CodeMasterSymbol[],
   slots: number,
   seed: number,
+  allowDuplicates = true,
 ): CodeMasterSymbol[] {
   const rng = createRng(seed)
-  const out: CodeMasterSymbol[] = []
-  for (let i = 0; i < slots; i++) {
-    out.push(alphabet[Math.floor(rng() * alphabet.length)]!)
+  if (allowDuplicates || alphabet.length < slots) {
+    const out: CodeMasterSymbol[] = []
+    for (let i = 0; i < slots; i++) {
+      out.push(alphabet[Math.floor(rng() * alphabet.length)]!)
+    }
+    return out
   }
-  return out
+  // Sample without replacement.
+  const pool = [...alphabet]
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    const tmp = pool[i]!
+    pool[i] = pool[j]!
+    pool[j] = tmp
+  }
+  return pool.slice(0, slots)
 }
 
 export function createCodeMasterMatch(
@@ -40,8 +53,9 @@ export function createCodeMasterMatch(
   computers: boolean[],
   variant: CodeMasterVariant = 'classic',
   seed = Date.now(),
+  house?: Partial<CodeMasterHouse>,
 ): CodeMasterState {
-  const config = codeMasterConfig(variant, names.length)
+  const config = codeMasterConfig(variant, names.length, house)
   const n = config.playerCount
   const useNames = names.slice(0, n)
   while (useNames.length < n) useNames.push(`P${useNames.length + 1}`)
@@ -57,10 +71,16 @@ export function createCodeMasterMatch(
     eliminated: false,
   }))
 
-  const secret = randomCode(config.alphabet, config.slots, seed)
+  const secret = randomCode(
+    config.alphabet,
+    config.slots,
+    seed,
+    config.house.allowDuplicates,
+  )
   const label = codeMasterVariantLabel(variant)
   const opener = players[0]!
-  const msg = `${label} — ${n} player${n === 1 ? '' : 's'} · ${config.slots} slots · ${config.maxGuesses} guesses. ${opener.name} starts.`
+  const dupNote = config.house.allowDuplicates ? 'duplicates on' : 'no duplicates'
+  const msg = `${label} — ${n} player${n === 1 ? '' : 's'} · ${config.slots} slots · ${config.maxGuesses} guesses · ${dupNote}. ${opener.name} starts.`
 
   return {
     config,

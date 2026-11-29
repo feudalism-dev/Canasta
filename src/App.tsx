@@ -35,7 +35,8 @@ import type { YotsyVariant } from './core/yotsy/types'
 import type { RowShamBoVariant } from './core/rowshambo/types'
 import type { BattleFleetDifficulty, BattleFleetMode } from './core/battlefleet/types'
 import type { WarfrontAlign, WarfrontDifficulty, WarfrontTheater } from './core/warfront/types'
-import type { CodeMasterVariant } from './core/codemaster/types'
+import type { CodeMasterHouse, CodeMasterVariant } from './core/codemaster/types'
+import { DEFAULT_CODEMASTER_HOUSE } from './core/codemaster/variants'
 import { ToastManager, useToasts } from './ui/ToastManager'
 import { addCardToGroups, addRankToGroups } from './ui/meldSelect'
 import { resumeSolo, startSolo, soloSeatCount, type LocalControllers } from './ui/localSession'
@@ -251,6 +252,8 @@ function AppInner() {
   const [warfrontError, setWarfrontError] = useState<string | null>(null)
   const [codemasterVariant, setCodemasterVariant] = useState<CodeMasterVariant>('classic')
   const [codemasterPlayerCount, setCodemasterPlayerCount] = useState(1)
+  const [codemasterHouse, setCodemasterHouse] =
+    useState<CodeMasterHouse>({ ...DEFAULT_CODEMASTER_HOUSE })
   const [codemasterPlay, setCodemasterPlay] = useState(urlPlayCodeMaster)
   const [codemasterLocal, setCodemasterLocal] = useState<CodeMasterLocalSession | null>(null)
   const [codemasterError, setCodemasterError] = useState<string | null>(null)
@@ -845,7 +848,7 @@ function AppInner() {
           push(e instanceof Error ? e.message : 'Could not claim table')
         }
       }
-      const ctrl = startCodeMasterSolo(name, n, codemasterVariant)
+      const ctrl = startCodeMasterSolo(name, n, codemasterVariant, codemasterHouse)
       setLocal(null)
       setPeer(null)
       setRummyPeer(null)
@@ -2450,6 +2453,8 @@ function AppInner() {
           onPlayerCount={setCodemasterPlayerCount}
           variant={codemasterVariant}
           onVariant={setCodemasterVariant}
+          house={codemasterHouse}
+          onHouse={setCodemasterHouse}
           onStartSolo={() => {
             setFamily('codemaster')
             void startLocal('codemaster')

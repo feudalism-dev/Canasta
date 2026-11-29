@@ -7,6 +7,7 @@ import {
 } from '../core/codemaster/rules'
 import { createCodeMasterMatch } from '../core/codemaster/state'
 import type {
+  CodeMasterHouse,
   CodeMasterMove,
   CodeMasterState,
   CodeMasterVariant,
@@ -38,9 +39,16 @@ export function startCodeMasterSolo(
   name: string,
   playerCount: number,
   variant: CodeMasterVariant = 'classic',
+  house?: Partial<CodeMasterHouse>,
 ): CodeMasterLocalSession {
   const roster = codeMasterSoloRoster(name, playerCount)
-  let state = createCodeMasterMatch(roster.names, roster.computers, variant)
+  let state = createCodeMasterMatch(
+    roster.names,
+    roster.computers,
+    variant,
+    Date.now(),
+    house,
+  )
   const listeners = new Set<() => void>()
   let botTimer: ReturnType<typeof setTimeout> | null = null
 

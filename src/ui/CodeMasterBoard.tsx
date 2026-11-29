@@ -32,7 +32,11 @@ function MarkGrid({ exact, near, slots }: { exact: number; near: number; slots: 
   for (let i = 0; i < near; i++) cells.push('near')
   while (cells.length < slots) cells.push('blank')
   return (
-    <div className="cm-marks" aria-label={`${exact} exact, ${near} near`}>
+    <div
+      className="cm-marks"
+      aria-label={`${exact} white (right place), ${near} black (wrong place)`}
+      title={`${exact} white · ${near} black`}
+    >
       {cells.map((k, i) => (
         <span key={i} className={`cm-mark ${k}`} />
       ))}
@@ -99,6 +103,17 @@ export function CodeMasterBoard({
 
       <div className="cm-layout">
         <div className="cm-board">
+          <div className="cm-legend" aria-label="Peg legend">
+            <span className="cm-legend-item">
+              <span className="cm-mark exact" /> White = right symbol, right slot
+            </span>
+            <span className="cm-legend-item">
+              <span className="cm-mark near" /> Black = right symbol, wrong slot
+            </span>
+            {!state.config.house.allowDuplicates ? (
+              <span className="cm-legend-item">House: no duplicate symbols</span>
+            ) : null}
+          </div>
           <div className="cm-rows">
             {viewer.guesses.map((g, gi) => (
               <div className="cm-row" key={`g-${gi}`}>

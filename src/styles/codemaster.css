@@ -5,9 +5,9 @@
   --cm-panel-2: #241c14;
   --cm-line: rgba(212, 175, 110, 0.35);
   --cm-accent: #d4af6e;
-  --cm-exact: #f0f0f0;
-  --cm-near: transparent;
-  --cm-near-ring: #f0f0f0;
+  /* White = exact (right symbol, right slot). Black = near (right symbol, wrong slot). */
+  --cm-white: #f4f1ea;
+  --cm-black: #121212;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -145,23 +145,40 @@
 }
 
 .cm-mark {
-  width: 0.5rem;
-  height: 0.5rem;
+  width: 0.55rem;
+  height: 0.55rem;
   border-radius: 50%;
-  border: 1px solid var(--cm-near-ring);
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .cm-mark.exact {
-  background: var(--cm-exact);
-  border-color: var(--cm-exact);
+  background: var(--cm-white);
+  border-color: var(--cm-white);
 }
 
 .cm-mark.near {
-  background: var(--cm-near);
+  background: var(--cm-black);
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .cm-mark.blank {
-  opacity: 0.25;
+  opacity: 0.22;
+  background: transparent;
+}
+
+.cm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0 0 0.45rem;
+  font-size: 0.7rem;
+  color: var(--cm-ink-dim);
+}
+
+.cm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
 }
 
 .cm-draft {

@@ -1,6 +1,13 @@
 import type { CodeMasterSymbol } from './types'
 
-/** Standard Mastermind mark: exact first, then near from leftovers. */
+/**
+ * Peg counting (Code Master parlor convention):
+ * - exact → white peg: symbol is correct AND in the correct slot
+ * - near  → black peg: symbol appears in the secret, but in a different slot
+ *
+ * Algorithm: lock exact matches first, then match leftovers by symbol count
+ * so one secret peg cannot score both white and black.
+ */
 export function gradeGuess(
   secret: CodeMasterSymbol[],
   guess: CodeMasterSymbol[],
