@@ -4,8 +4,8 @@ import { applyCodeMasterMove } from './rules'
 import { createCodeMasterMatch } from './state'
 
 describe('codemaster grade', () => {
-  it('scores white(exact) then black(near) without double-counting', () => {
-    // 1 white (red), 2 black (blue/green swapped)
+  it('scores black(exact) then white(near) without double-counting', () => {
+    // 1 black (red exact), 2 white (blue/green misplaced)
     expect(gradeGuess(['red', 'blue', 'green', 'yellow'], ['red', 'green', 'blue', 'orange'])).toEqual(
       { exact: 1, near: 2 },
     )

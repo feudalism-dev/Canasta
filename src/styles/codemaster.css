@@ -5,9 +5,9 @@
   --cm-panel-2: #241c14;
   --cm-line: rgba(212, 175, 110, 0.35);
   --cm-accent: #d4af6e;
-  /* White = exact (right symbol, right slot). Black = near (right symbol, wrong slot). */
-  --cm-white: #f4f1ea;
+  /* Invicta: black = exact (right slot); white = near (wrong slot). */
   --cm-black: #121212;
+  --cm-white: #f4f1ea;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -152,13 +152,13 @@
 }
 
 .cm-mark.exact {
-  background: var(--cm-white);
-  border-color: var(--cm-white);
+  background: var(--cm-black);
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .cm-mark.near {
-  background: var(--cm-black);
-  border-color: rgba(255, 255, 255, 0.35);
+  background: var(--cm-white);
+  border-color: var(--cm-white);
 }
 
 .cm-mark.blank {

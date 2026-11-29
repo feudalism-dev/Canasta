@@ -80,7 +80,7 @@ export function applyCodeMasterMove(
     return { ok: true, state: next }
   }
 
-  next.lastMessage = `${pl.name}: ${mark.exact} white, ${mark.near} black.`
+  next.lastMessage = `${pl.name}: ${mark.exact} black, ${mark.near} white.`
   next.log.push(next.lastMessage)
 
   if (pl.guesses.length >= next.config.maxGuesses) {

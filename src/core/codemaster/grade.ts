@@ -1,12 +1,12 @@
 import type { CodeMasterSymbol } from './types'
 
 /**
- * Peg counting (Code Master parlor convention):
- * - exact → white peg: symbol is correct AND in the correct slot
- * - near  → black peg: symbol appears in the secret, but in a different slot
+ * Peg counting (Invicta Mastermind):
+ * - exact → black peg: symbol is correct AND in the correct slot
+ * - near  → white peg: symbol appears in the secret, but in a different slot
  *
  * Algorithm: lock exact matches first, then match leftovers by symbol count
- * so one secret peg cannot score both white and black.
+ * so one secret peg cannot score both black and white.
  */
 export function gradeGuess(
   secret: CodeMasterSymbol[],
