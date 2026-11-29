@@ -316,6 +316,56 @@
   color: var(--cm-ink-dim);
 }
 
+.cm-hi {
+  margin-top: 0.75rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(212, 175, 110, 0.2);
+}
+
+.cm-hi-note,
+.cm-hi-empty,
+.cm-hi-match {
+  margin: 0 0 0.35rem;
+  font-size: 0.68rem;
+  color: var(--cm-ink-dim);
+}
+
+.cm-hi-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.cm-hi-list li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.35rem;
+  align-items: baseline;
+  font-size: 0.72rem;
+}
+
+.cm-hi-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-hi-pts {
+  color: var(--cm-accent);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-hi-meta {
+  color: var(--cm-ink-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 2.4rem;
+  text-align: right;
+}
+
 .cm-end-actions {
   display: flex;
   flex-direction: column;

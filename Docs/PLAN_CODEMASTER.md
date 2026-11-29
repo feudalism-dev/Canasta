@@ -20,6 +20,12 @@ Brand name **Code Master** (Mastermind-style codebreaking parlor).
 
 BOARD wire prefix (planned): `M1~`. Scoreboard letter (planned): `m`.
 
+## Scoring
+
+- Breaker match points: `(maxGuesses − guessesUsed + 1) × variant rate` (+50 no-dup).
+- Local high scores (top 10 per variant / dup house) in HUD `localStorage`.
+- Future: shout letter `m` into the parlor scoreboard when LSL boards know that game.
+
 ## Multiplayer notes
 
 - 1–4 guessers against one secret code (generated at match start).

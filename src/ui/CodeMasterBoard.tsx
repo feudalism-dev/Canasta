@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { breakerScoreForPlayer, breakerScoreLabel } from '../core/codemaster/score'
 import type {
   CodeMasterMove,
   CodeMasterState,
@@ -6,6 +7,11 @@ import type {
   CodeMasterVariant,
 } from '../core/codemaster/types'
 import { codeMasterVariantLabel, symbolLabel } from '../core/codemaster/variants'
+import {
+  loadCodeMasterHighScores,
+  recordCodeMasterHighScore,
+  type CodeMasterHighScoreEntry,
+} from './codemasterHighScores'
 import '../styles/codemaster.css'
 
 type Props = {
@@ -91,6 +97,42 @@ export function CodeMasterBoard({
     Array.from({ length: slots }, () => null),
   )
   const [brush, setBrush] = useState<CodeMasterSymbol>(state.config.alphabet[0]!)
+  const [highScores, setHighScores] = useState<CodeMasterHighScoreEntry[]>(() =>
+    loadCodeMasterHighScores(state.config.variant, state.config.house.allowDuplicates),
+  )
+  const recordedEndRef = useRef<number | null>(null)
+
+  const myScore = useMemo(
+    () => breakerScoreForPlayer(state, localPlayerId),
+    [state, localPlayerId],
+  )
+
+  useEffect(() => {
+    setHighScores(
+      loadCodeMasterHighScores(state.config.variant, state.config.house.allowDuplicates),
+    )
+  }, [state.config.variant, state.config.house.allowDuplicates])
+
+  useEffect(() => {
+    if (state.phase !== 'gameEnd') {
+      recordedEndRef.current = null
+      return
+    }
+    if (recordedEndRef.current === state.startedAt) return
+    recordedEndRef.current = state.startedAt
+    if (state.winnerId !== localPlayerId || myScore.points <= 0 || !me) return
+    setHighScores(
+      recordCodeMasterHighScore({
+        name: me.name,
+        score: myScore.points,
+        guesses: myScore.guessesUsed,
+        maxGuesses: myScore.maxGuesses,
+        variant: state.config.variant,
+        allowDuplicates: state.config.house.allowDuplicates,
+        matchId: state.startedAt,
+      }),
+    )
+  }, [state.phase, state.startedAt, state.winnerId, state.config, localPlayerId, myScore, me])
 
   // Keep draft length in sync if variant changes via new match
   const draftSlots = useMemo(() => {
@@ -274,13 +316,44 @@ export function CodeMasterBoard({
                 <span>
                   {p.guesses.length}/{state.config.maxGuesses} guesses
                   {p.eliminated ? ' · out' : ''}
+                  {state.phase === 'gameEnd' && p.id === localPlayerId
+                    ? ` · ${breakerScoreLabel(myScore)}`
+                    : ''}
                 </span>
               </li>
             ))}
           </ul>
 
+          <div className="cm-hi">
+            <h3>High scores</h3>
+            <p className="cm-hi-note">
+              {codeMasterVariantLabel(state.config.variant)}
+              {state.config.house.allowDuplicates ? '' : ' · no dups'} — top cracks
+            </p>
+            {highScores.length === 0 ? (
+              <p className="cm-hi-empty">Crack a code to post a score.</p>
+            ) : (
+              <ol className="cm-hi-list">
+                {highScores.map((e, i) => (
+                  <li key={`${e.at}-${e.score}-${i}`}>
+                    <span className="cm-hi-name">{e.name}</span>
+                    <span className="cm-hi-pts">{e.score.toLocaleString()}</span>
+                    <span className="cm-hi-meta">
+                      {e.guesses}/{e.maxGuesses}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+
           {state.phase === 'gameEnd' ? (
             <div className="cm-end-actions">
+              {state.winnerId === localPlayerId && myScore.points > 0 ? (
+                <p className="cm-hi-match">Match score: {myScore.points.toLocaleString()}</p>
+              ) : (
+                <p className="cm-hi-match">No score this match — crack it to post.</p>
+              )}
               {onNewMatch ? (
                 <button type="button" className="primary" onClick={onNewMatch}>
                   New match

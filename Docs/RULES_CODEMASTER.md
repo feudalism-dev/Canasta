@@ -33,6 +33,19 @@ Example: secret `R B G Y`, guess `R G B O` → **1 black** (R), **2 white** (B a
 - First player to score all blacks (full exact crack) wins.
 - If every player exhausts their guess rows without a crack, the code is revealed (draw).
 
+## Breaker match score (high scores)
+
+Decoder / breaker scoring for multi-game high scores (not the classic two-player codemaker tally):
+
+- Crack in **G** guesses on a board with **M** rows → `(M − G + 1) × rate`
+- Rates: Classic 100 · Deluxe 125 · Cipher 150 · Digits 175
+- House **no duplicates** → +50
+- Fail to crack → 0
+
+Example: Classic crack on guess 3 of 10 → `8 × 100 = 800`.
+
+Local high scores keep the top 10 per variant (and dup / no-dup house), best first.
+
 ## Solo / bots
 
 Solo is you against the code. Extra seats are bot guessers racing on the same secret.
