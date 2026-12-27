@@ -159,6 +159,19 @@ export function kindCornerLabel(kind: IchiKind): string {
   return kindLabel(kind)
 }
 
+/** Spoken name for logs, e.g. "Red 5" or "Wild +4". */
+export function faceName(kind: IchiKind, color: IchiColor | null): string {
+  const name =
+    kind === 'reverse'
+      ? 'Reverse'
+      : kind === 'draw2'
+        ? 'Draw Two'
+        : kind === 'wild'
+          ? 'Wild'
+          : kindLabel(kind)
+  return color ? `${colorLabel(color)} ${name}` : name
+}
+
 export function colorLabel(c: IchiColor): string {
   if (c === 'R') return 'Red'
   if (c === 'Y') return 'Yellow'

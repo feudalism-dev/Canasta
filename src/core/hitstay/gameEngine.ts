@@ -6,6 +6,7 @@ import {
   ANTE_MS,
   BET_MS,
   DECK_COMPOSITION,
+  EXTRA_BOT_SEAT,
   HIT_MS,
   LIMIT_MAX,
   LIMIT_MIN,
@@ -15,6 +16,7 @@ import {
   ROUND_END_MS,
   SHOWDOWN_MS,
   STARTING_CHIPS,
+  TABLE_SEATS,
   type Card,
   type Phase,
   type PlayerState,
@@ -154,9 +156,9 @@ function bettingPlayers(state: EngineState): PlayerState[] {
   return livePlayers(state).filter((p) => !p.folded)
 }
 
-function nextFreeSeat(state: EngineState): number | null {
+function nextFreeSeat(state: EngineState, limit = MAX_SEATS): number | null {
   const used = new Set(state.players.map((p) => p.seatIndex))
-  for (let s = 0; s < MAX_SEATS; s++) {
+  for (let s = 0; s < limit; s++) {
     if (!used.has(s)) return s
   }
   return null
@@ -220,7 +222,7 @@ export function joinRoom(
   if (next.players.length >= MAX_SEATS) {
     return { ok: false, error: 'Table is full.' }
   }
-  const seat = nextFreeSeat(next)
+  const seat = nextFreeSeat(next, opts?.isBot ? MAX_SEATS : TABLE_SEATS)
   if (seat == null) return { ok: false, error: 'Table is full.' }
   next.players.push(emptyPlayer(seat, uuid, displayName || `Seat ${seat + 1}`, Boolean(opts?.isBot)))
   next.players.sort((a, b) => a.seatIndex - b.seatIndex)
@@ -237,6 +239,16 @@ export function fillBots(state: EngineState, count: number): EngineResult {
     cur = res.state
   }
   return { ok: true, state: cur, toasts: [] }
+}
+
+/** Seat the optional computer player in the reserved fifth seat. */
+export function addExtraBot(state: EngineState, displayName = 'Computer'): EngineResult {
+  if (state.phase !== 'LOBBY') return { ok: false, error: 'Match already started.' }
+  if (playerAt(state, EXTRA_BOT_SEAT)) return { ok: false, error: 'The extra seat is taken.' }
+  const next = cloneEngine(state)
+  next.players.push(emptyPlayer(EXTRA_BOT_SEAT, 'bot-extra', displayName, true))
+  next.players.sort((a, b) => a.seatIndex - b.seatIndex)
+  return { ok: true, state: next, toasts: [] }
 }
 
 function resetRoundFlags(p: PlayerState): void {

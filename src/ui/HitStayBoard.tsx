@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { projectForViewer } from '../core/hitstay/sanitizer'
 import type { EngineState } from '../core/hitstay/gameEngine'
-import type { ClientCardView, ClientPlayerView, ClientRoomState } from '../core/hitstay/types'
+import { EXTRA_BOT_SEAT, type ClientCardView, type ClientPlayerView, type ClientRoomState } from '../core/hitstay/types'
 import type { HitStayMove } from './hitstayLocalSession'
 import '../styles/hitstay.css'
 
@@ -164,6 +164,11 @@ function SeatPod({
     >
       <header className="hs-seat-plate">
         <strong>{mine ? 'You' : player.displayName}</strong>
+        {player.seatIndex === EXTRA_BOT_SEAT && player.isBot ? (
+          <span className="hs-extra-tag" title="Extra computer player">
+            Extra bot
+          </span>
+        ) : null}
         {status ? (
           <span
             className={[

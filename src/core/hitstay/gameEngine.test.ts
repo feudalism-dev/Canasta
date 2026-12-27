@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DECK_COMPOSITION } from './types'
 import {
+  addExtraBot,
   advanceTimedPhase,
   anteForRound,
   applyBet,
@@ -426,5 +427,30 @@ function fakePlayer(seat: number, values: number[], folded: boolean) {
     isBot: false,
   }
 }
+
+describe('Hit, Stay seating', () => {
+  it('keeps the fifth seat for a computer player', () => {
+    let s = createLobby('r1', 'u0', 'Alice')
+    for (const id of ['u1', 'u2', 'u3']) {
+      const j = joinRoom(s, id, id)
+      if (!j.ok) throw new Error(j.error)
+      s = j.state
+    }
+    expect(joinRoom(s, 'u4', 'Eve').ok).toBe(false)
+    const extra = addExtraBot(s, 'Onyx')
+    if (!extra.ok) throw new Error(extra.error)
+    const fifth = extra.state.players.find((p) => p.seatIndex === 4)
+    expect(fifth?.isBot).toBe(true)
+    expect(startMatch(extra.state, mulberry32(3), 1000).ok).toBe(true)
+  })
+
+  it('lets humans take open table seats while the extra computer sits', () => {
+    const extra = addExtraBot(lobby2())
+    if (!extra.ok) throw new Error(extra.error)
+    const j = joinRoom(extra.state, 'u2', 'Cara')
+    if (!j.ok) throw new Error(j.error)
+    expect(j.state.players.find((p) => p.uuid === 'u2')?.seatIndex).toBe(2)
+  })
+})
 
 void seqRng

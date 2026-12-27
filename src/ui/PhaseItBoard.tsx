@@ -1,12 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pumpPhaseItBots } from '../ai/phaseitBot'
-import { cardLabel, colorLabel, isSkip, sortPhaseItHand } from '../core/phaseit/deck'
-import { canHitMeld, findPhaseGroups, matchPhaseGroups } from '../core/phaseit/melds'
-import { CLASSIC_PHASES, phaseDef, phaseLabel, phasesToWin } from '../core/phaseit/phases'
+import { cardLabel, colorLabel, isSkip, PHASEIT_COLORS, sortPhaseItHand } from '../core/phaseit/deck'
+import { canHitMeld, classifyMeld, findPhaseGroups, matchPhaseGroups } from '../core/phaseit/melds'
+import { CLASSIC_PHASES, phaseDef, phasesToWin, type PhasePart } from '../core/phaseit/phases'
 import { applyPhaseItMove } from '../core/phaseit/rules'
 import { createPhaseItMatch, dealNextPhaseItRound, topDiscard } from '../core/phaseit/state'
-import type { PhaseItCard, PhaseItColor, PhaseItMove, PhaseItState, PhaseItVariant } from '../core/phaseit/types'
+import type { PhaseItCard, PhaseItMeld, PhaseItMove, PhaseItState, PhaseItVariant } from '../core/phaseit/types'
 import { isMastersVariant, phaseItTip, phaseItVariantLabel } from '../core/phaseit/variants'
+import {
+  CardBack,
+  CardSlot,
+  HandSlot,
+  Loading,
+  Pile,
+  ResultPanel,
+  Seat,
+  TableCard,
+  TableHeader,
+  TurnBanner,
+} from './ParlorTable'
+import { seatName } from './parlorTableText'
 
 export type PhaseItBoardController = {
   state: PhaseItState
@@ -26,11 +39,10 @@ type Props = {
   controller?: PhaseItBoardController | null
 }
 
-const COLOR_CSS: Record<PhaseItColor, string> = {
-  R: '#b33a2b',
-  Y: '#c9a227',
-  G: '#2a7a4b',
-  B: '#2a5f8f',
+function cardName(card: PhaseItCard): string {
+  if (card.kind === 'wild') return 'Wild'
+  if (card.kind === 'skip') return 'Skip'
+  return `${card.color ? colorLabel(card.color) : ''} ${card.kind}`.trim()
 }
 
 function PhaseItCardFace({
@@ -38,42 +50,79 @@ function PhaseItCardFace({
   size = 'md',
   dimmed,
   legal,
+  selected,
+  badge,
   onClick,
 }: {
   card: PhaseItCard
-  size?: 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg'
   dimmed?: boolean
   legal?: boolean
+  selected?: boolean
+  badge?: string
   onClick?: () => void
 }) {
-  const bg =
-    card.kind === 'wild' || card.kind === 'skip'
-      ? '#3d2a4a'
-      : card.color
-        ? COLOR_CSS[card.color]
-        : '#1e2a33'
-  const label = cardLabel(card)
-  const long = label.length > 3
-  const cls = `ichi-face is-${size}${dimmed ? ' is-dim' : ''}${legal ? ' is-legal' : ''}${onClick ? ' is-clickable' : ''}${long ? ' is-long-label' : ''}`
-  const aria = `${label}${card.color ? ` ${colorLabel(card.color)}` : card.kind === 'wild' ? ' wild' : ''}`
-  const body = (
-    <>
-      <span className="ichi-face-corner">{label}</span>
-      <span className="ichi-face-center">{label}</span>
-      <span className="ichi-face-corner is-br">{label}</span>
-    </>
-  )
-  if (onClick) {
-    return (
-      <button type="button" className={cls} style={{ background: bg }} onClick={onClick} aria-label={aria}>
-        {body}
-      </button>
-    )
-  }
+  const special = card.kind === 'wild' || card.kind === 'skip'
+  const label = card.kind === 'wild' ? (size === 'sm' ? 'W' : 'Wild') : card.kind === 'skip' ? (size === 'sm' ? 'S' : 'Skip') : cardLabel(card)
   return (
-    <div className={cls} style={{ background: bg }} aria-label={aria}>
-      {body}
-    </div>
+    <TableCard
+      tone={card.kind === 'wild' ? 'wild' : card.kind === 'skip' ? 'dark' : (card.color ?? 'dark')}
+      label={label}
+      corner={special ? (card.kind === 'wild' ? 'W' : 'S') : label}
+      size={size}
+      dim={dimmed}
+      legal={legal}
+      selected={selected}
+      badge={badge}
+      aria={cardName(card)}
+      onClick={onClick}
+    />
+  )
+}
+
+function partSize(p: PhasePart): number {
+  return p.t === 'set' ? p.size : p.t === 'run' ? p.length : p.count
+}
+
+function partLabel(p: PhasePart): string {
+  if (p.t === 'set') return `Set of ${p.size}`
+  if (p.t === 'run') return `Run of ${p.length}`
+  return `${p.count} of one color`
+}
+
+/** Show runs in ascending order with wilds filling the gaps. */
+function orderedMeld(m: PhaseItMeld): PhaseItCard[] {
+  if (m.kind !== 'run') return sortPhaseItHand(m.cards)
+  const nums = m.cards.filter((c) => typeof c.kind === 'number').sort((a, b) => (a.kind as number) - (b.kind as number))
+  const wilds = m.cards.filter((c) => c.kind === 'wild')
+  if (!nums.length) return wilds
+  const len = m.cards.length
+  const lo = nums[0]!.kind as number
+  const hi = nums[nums.length - 1]!.kind as number
+  const start = Math.max(1, Math.min(lo, 13 - len, hi - len + 1))
+  const out: PhaseItCard[] = []
+  for (let r = start; r < start + len; r++) {
+    const n = nums.find((c) => c.kind === r)
+    const c = n ?? wilds.shift()
+    if (c) out.push(c)
+  }
+  return out.length === len ? out : m.cards
+}
+
+function meldLabel(m: PhaseItMeld): string {
+  const num = m.cards.find((c) => typeof c.kind === 'number')
+  if (m.kind === 'set') return num ? `Set of ${num.kind}s` : 'Set'
+  if (m.kind === 'color') return num?.color ? `${colorLabel(num.color)} group` : 'Color group'
+  return 'Run'
+}
+
+function Fan({ cards }: { cards: PhaseItCard[] }) {
+  return (
+    <span className="ph-fan">
+      {cards.map((c) => (
+        <PhaseItCardFace key={c.id} card={c} size="sm" />
+      ))}
+    </span>
   )
 }
 
@@ -83,8 +132,9 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
   const [err, setErr] = useState('')
   const [aiThinking, setAiThinking] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
-  const [groups, setGroups] = useState<string[][]>([])
-  const [mode, setMode] = useState<'play' | 'lay' | 'hit' | 'discard'>('play')
+  const [groups, setGroups] = useState<(string[] | null)[]>([])
+  const [byColor, setByColor] = useState(false)
+  const [drawnId, setDrawnId] = useState<string | null>(null)
   const fallbackRef = useRef(fallback)
   fallbackRef.current = fallback
   const pumpGen = useRef(0)
@@ -148,11 +198,31 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
     return findPhaseGroups(you.hand, def.parts)
   }, [you, def, tick])
 
+  const resumeFallback = (next: PhaseItState) => {
+    setFallback(next)
+    fallbackRef.current = next
+    const gen = ++pumpGen.current
+    void pumpPhaseItBots(next, {
+      isCancelled: () => gen !== pumpGen.current,
+      onThinking: (on) => {
+        if (gen === pumpGen.current) setAiThinking(on)
+      },
+      onStep: (step) => {
+        if (gen !== pumpGen.current) return
+        fallbackRef.current = step
+        setFallback(step)
+      },
+      getState: () => fallbackRef.current ?? next,
+    }).then((done) => {
+      if (gen === pumpGen.current) setFallback(done)
+    })
+  }
+
   const play = (move: PhaseItMove) => {
     setErr('')
     setSelected([])
     setGroups([])
-    setMode('play')
+    if (move.t === 'discard') setDrawnId(null)
     if (controller) {
       const res = controller.submit(move)
       if (!res.ok) setErr(res.error)
@@ -165,90 +235,72 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
       setErr(res.error)
       return
     }
-    setFallback(res.state)
-    fallbackRef.current = res.state
-    const gen = ++pumpGen.current
-    void pumpPhaseItBots(res.state, {
-      isCancelled: () => gen !== pumpGen.current,
-      onThinking: setAiThinking,
-      onStep: (next) => {
-        fallbackRef.current = next
-        if (gen === pumpGen.current) setFallback(next)
-      },
-      getState: () => fallbackRef.current ?? res.state,
-    }).then((next) => {
-      if (gen === pumpGen.current) setFallback(next)
-    })
+    resumeFallback(res.state)
   }
 
-  if (!state || !you) {
-    return (
-      <div className="shell-game phaseit-board">
-        <p className="muted">Dealing…</p>
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
-      </div>
-    )
-  }
+  const beforeDraw = useRef<Set<string> | null>(null)
+  const hasDrawn = Boolean(state?.hasDrawn)
+  useEffect(() => {
+    if (!yourTurn || !hasDrawn || !you) {
+      if (!yourTurn) setDrawnId(null)
+      return
+    }
+    const prev = beforeDraw.current
+    if (!prev) return
+    beforeDraw.current = null
+    setDrawnId(you.hand.find((c) => !prev.has(c.id))?.id ?? null)
+  }, [yourTurn, hasDrawn, you])
 
-  const status =
-    thinking && !yourTurn
-      ? `${actingName} is thinking…`
-      : state.lastMessage || phaseItTip(state.config.variant)
+  if (!state || !you) return <Loading text="Dealing…" onExit={onExit} />
+
+  const over = roundOver || matchOver
+  const acting = yourTurn && state.hasDrawn
   const ranked = [...state.players].sort((a, b) => {
     const doneA = winN - a.remaining.length
     const doneB = winN - b.remaining.length
     if (doneB !== doneA) return doneB - doneA
     return a.score - b.score
   })
-  const leaderId = ranked[0]?.id
+  const first = ranked[0]!
+  const second = ranked[1]
+  const leaderId =
+    (first.remaining.length < winN || state.round > 1) &&
+    (!second || second.remaining.length !== first.remaining.length || second.score !== first.score)
+      ? first.id
+      : null
   const handScoreById = new Map((state.lastHandScores ?? []).map((l) => [l.playerId, l]))
-  const orderedHand = sortPhaseItHand(you.hand)
-  const progressLabel = (p: (typeof state.players)[0]) => {
-    const done = winN - p.remaining.length
-    if (p.remaining.length === 0) return `Done ${done}/${winN}`
-    if (p.phase < 0) return `Pick · ${done}/${winN}`
-    return `${phaseLabel(p.phase).replace('Phase ', 'Ph ')}${p.phaseDown ? ' ✓' : ''} · ${done}/${winN}`
-  }
+  const baseHand = sortPhaseItHand(you.hand)
+  const colorRank = (c: PhaseItCard) => (c.color ? PHASEIT_COLORS.indexOf(c.color) : 9)
+  const orderedHand = byColor ? [...baseHand].sort((a, b) => colorRank(a) - colorRank(b)) : baseHand
+  const cardsOf = (ids: string[]) =>
+    ids.map((id) => you.hand.find((c) => c.id === id)).filter((c): c is PhaseItCard => c != null)
 
-  const toggleSelect = (id: string) => {
-    if (!yourTurn || !state.hasDrawn) return
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-  }
+  const parts = def?.parts ?? []
+  const slots = parts.map((_, i) => (acting && !you.phaseDown ? (groups[i] ?? null) : null))
+  const locked = new Set(slots.flatMap((g) => g ?? []))
+  const sel = acting ? selected.filter((id) => you.hand.some((c) => c.id === id)) : []
+  const selCards = cardsOf(sel)
+  const single = selCards.length === 1 ? selCards[0]! : null
+
+  const fitSlot = parts.findIndex((p, i) => !slots[i] && classifyMeld(selCards, p) != null)
+  const openSlot = slots.findIndex((g) => !g)
+  const previewSlot = fitSlot >= 0 ? fitSlot : openSlot
+  const filled = slots.map((g, i) => g ?? (i === fitSlot ? sel : null))
+  const ready = parts.length > 0 && filled.every((g) => g != null) && matchPhaseGroups(filled.map((g) => cardsOf(g!)), parts) != null
 
   const lockGroup = () => {
-    if (!selected.length || !def) return
-    if (groups.length >= def.parts.length) {
-      setErr(`Need ${def.parts.length} groups for this phase`)
+    if (fitSlot < 0) {
+      setErr(`Those cards don't make a ${partLabel(parts[openSlot] ?? parts[0]!).toLowerCase()}.`)
       return
     }
-    setGroups((g) => [...g, selected])
+    setErr('')
+    setGroups(slots.map((g, i) => (i === fitSlot ? sel : g)))
     setSelected([])
   }
 
-  const tryLay = () => {
-    if (!def) return
-    const all = groups.length === def.parts.length ? groups : [...groups, selected].filter((g) => g.length)
-    const cardGroups = all.map((ids) =>
-      ids.map((id) => you.hand.find((c) => c.id === id)).filter(Boolean),
-    ) as PhaseItCard[][]
-    if (cardGroups.some((g, i) => g.length !== all[i]!.length)) {
-      setErr('Cards not in hand')
-      return
-    }
-    if (!matchPhaseGroups(cardGroups, def.parts)) {
-      setErr(`Does not complete ${def.label}`)
-      return
-    }
-    play({ t: 'layPhase', groups: all })
-  }
-
-  const hitTargets = useMemo(() => {
-    if (!yourTurn || !state.hasDrawn || !you.phaseDown || selected.length !== 1) return []
-    const card = you.hand.find((c) => c.id === selected[0])
-    if (!card || isSkip(card)) return []
+  const hitTargetsFor = (card: PhaseItCard) => {
     const out: { target: number; meldIndex: number }[] = []
+    if (!acting || !you.phaseDown || isSkip(card)) return out
     state.players.forEach((pl, ti) => {
       if (!pl.phaseDown) return
       pl.laid.forEach((m, mi) => {
@@ -256,335 +308,349 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
       })
     })
     return out
-  }, [yourTurn, state, you, selected, tick])
+  }
+  const hitTargets = single ? hitTargetsFor(single) : []
+
+  const draw = (t: 'drawStock' | 'drawDiscard') => {
+    beforeDraw.current = new Set(you.hand.map((c) => c.id))
+    play({ t })
+  }
+
+  const newMatch = controller
+    ? controller.newMatch
+    : () =>
+        resumeFallback(
+          createPhaseItMatch(
+            state.players.map((p) => p.name),
+            state.players.map((p) => p.isComputer),
+            state.config.variant,
+          ),
+        )
+  const winner = state.players.find((p) => p.id === state.winnerId)
+  const lastLog = state.log[state.log.length - 1] ?? state.lastMessage ?? ''
+  const canDraw = yourTurn && !needsChoice && !state.hasDrawn
+  const anyLaid = state.players.some((p) => p.phaseDown && p.laid.length)
+
+  const title = over
+    ? matchOver
+      ? 'Match over'
+      : 'Hand over'
+    : yourTurn
+      ? needsChoice
+        ? 'Choose a phase for this hand'
+        : !state.hasDrawn
+          ? 'Your turn — draw a card'
+          : you.phaseDown
+            ? 'Add to melds, then discard'
+            : ready
+              ? 'Your phase is ready to lay'
+              : suggest
+                ? 'You can complete your phase'
+                : 'Discard a card to end your turn'
+      : thinking
+        ? `${actingName} is playing…`
+        : `${actingName}'s turn`
+
+  const hint = over
+    ? ''
+    : !yourTurn
+      ? `Waiting for ${actingName}.`
+      : needsChoice
+        ? 'Pick which phase to attempt this hand.'
+        : !state.hasDrawn
+          ? top && isSkip(top)
+            ? 'Tap the stock to draw. A Skip cannot be taken from the discard.'
+            : 'Tap the stock or the discard pile to draw.'
+          : you.phaseDown
+            ? single
+              ? hitTargets.length
+                ? 'Tap a highlighted meld to add this card, or discard it.'
+                : 'This card fits no meld. Discard it or pick another.'
+              : 'Tap a card. Highlighted cards can be added to a meld.'
+            : ready
+              ? 'Lay your phase to put it on the table.'
+              : sel.length
+                ? fitSlot >= 0
+                  ? `That's a ${partLabel(parts[fitSlot]!).toLowerCase()}. Save it and build the next group.`
+                  : single
+                    ? 'Discard this card, or select more cards to build a group.'
+                    : 'Select exactly the cards for one group.'
+                : 'Select cards to build your phase, or tap one card to discard it.'
 
   return (
-    <div className={`shell-game phaseit-board rummy-board${yourTurn ? ' is-your-turn' : ''}`}>
-      <header className="rummy-head">
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
-        <div>
-          <h2>
-            {phaseItVariantLabel(state.config.variant)} · {state.players.length} players
-          </h2>
-          <p className="muted">
-            Hand {state.round} · first through Phase {winN} wins
-          </p>
-          <p className="rummy-tip">{phaseItTip(state.config.variant)}</p>
-        </div>
-      </header>
+    <div className="pt-root ph-root">
+      <TableHeader
+        title={phaseItVariantLabel(state.config.variant)}
+        meta={`Hand ${state.round} · finish ${winN} phases to win · lower score breaks ties`}
+        tip={`${phaseItTip(state.config.variant)} Discarding a Skip makes the next player miss a turn.`}
+      />
 
-      <div
-        className={`rummy-turn-banner is-${yourTurn ? 'you' : thinking ? 'wait' : 'other'}`}
-        role="status"
-      >
-        <strong>
-          {thinking && !yourTurn
-            ? 'Computers are thinking…'
-            : yourTurn
-              ? needsChoice
-                ? 'Your turn — choose which phase to attempt'
-                : !state.hasDrawn
-                  ? 'Your turn — draw from stock or discard'
-                  : you.phaseDown
-                    ? mode === 'discard'
-                      ? 'Discard one card to end your turn'
-                      : 'Hit on melds, then discard'
-                    : `Complete ${phaseLabel(you.phase)}`
-              : `${actingName}'s turn`}
-        </strong>
-        <span>{status}</span>
+      <div className="pt-seats" aria-label="Players">
+        {state.players.map((p, pi) => {
+          const line = handScoreById.get(p.id)
+          const done = winN - p.remaining.length
+          const tags: string[] = []
+          if (!matchOver && p.id === leaderId) tags.push('Lead')
+          if (p.phaseDown) tags.push('Phase down')
+          return (
+            <Seat
+              key={p.id}
+              name={seatName(p.name, pi === localIndex)}
+              score={p.score}
+              scoreLabel="Penalty points (lower is better)"
+              turn={!over && state.current === pi}
+              winner={matchOver && p.id === state.winnerId}
+              tags={tags}
+              detail={
+                over
+                  ? `+${line?.delta ?? 0} · ${done}/${winN} phases`
+                  : `${p.phase >= 0 && p.phase < winN ? `Phase ${p.phase + 1}` : p.remaining.length ? 'Choosing phase' : 'Done'} · ${p.hand.length} cards`
+              }
+            >
+              <span className="ph-track" aria-label={`${done} of ${winN} phases done`}>
+                {Array.from({ length: winN }, (_, i) => (
+                  <span
+                    key={i}
+                    className={!p.remaining.includes(i) ? 'is-done' : i === p.phase ? 'is-now' : ''}
+                  />
+                ))}
+              </span>
+            </Seat>
+          )
+        })}
       </div>
 
-      {needsChoice && yourTurn ? (
-        <div className="phaseit-choose-panel" aria-label="Choose phase">
-          <p className="muted">Pick one remaining phase for this hand:</p>
-          <div className="phaseit-choose-grid">
-            {you.remaining.map((idx) => {
-              const d = CLASSIC_PHASES[idx]!
-              return (
+      <TurnBanner mine={yourTurn} title={title} detail={over ? '' : lastLog} error={err} />
+
+      <section className="pt-table" aria-label="Table">
+        {over ? (
+          <ResultPanel
+            title={matchOver ? `${winner?.name ?? 'Someone'} wins the match` : 'Hand over'}
+            note={matchOver ? state.lastMessage : state.lastHandNote}
+          >
+            {roundOver ? (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  if (controller) controller.nextHand()
+                  else resumeFallback(dealNextPhaseItRound(state))
+                }}
+              >
+                Deal next hand
+              </button>
+            ) : newMatch ? (
+              <button type="button" className="btn primary" onClick={newMatch}>
+                New match
+              </button>
+            ) : null}
+            <button type="button" className="btn ghost" onClick={onExit}>
+              Leave table
+            </button>
+          </ResultPanel>
+        ) : needsChoice && yourTurn ? (
+          <div className="pt-panel ph-choose-panel" aria-label="Choose phase">
+            <h3>Pick one remaining phase for this hand</h3>
+            <div className="ph-choose">
+              {you.remaining.map((idx) => (
                 <button
                   key={idx}
                   type="button"
                   className="btn secondary"
                   onClick={() => play({ t: 'choosePhase', phaseIndex: idx })}
                 >
-                  Phase {idx + 1}: {d.label}
+                  {idx + 1}. {CLASSIC_PHASES[idx]!.label}
                 </button>
-              )
-            })}
-          </div>
-        </div>
-      ) : null}
-
-      {err ? <p className="error">{err}</p> : null}
-
-      <div className="rummy-scoreboard" aria-label="Match scores">
-        {state.players.map((p, pi) => {
-          const line = handScoreById.get(p.id)
-          const isLeader = p.id === leaderId
-          const isWinner = matchOver && p.id === state.winnerId
-          const isTheirTurn = !roundOver && !matchOver && state.current === pi
-          return (
-            <div
-              key={p.id}
-              className={`rummy-score-card${isLeader ? ' is-leader' : ''}${isWinner ? ' is-winner' : ''}${isTheirTurn ? ' is-turn' : ''}`}
-            >
-              <span className="rummy-score-name">
-                {p.name}
-                {pi === localIndex ? ' (you)' : ''}
-                {isWinner ? ' — wins' : isLeader && !matchOver ? ' · lead' : ''}
-              </span>
-              <span className="rummy-score-total">{p.score}</span>
-              <span className="rummy-score-delta">
-                {roundOver || matchOver
-                  ? line
-                    ? `${line.delta > 0 ? '+' : ''}${line.delta} · ${winN - (state.players.find((x) => x.id === p.id)?.remaining.length ?? 0)}/${winN}`
-                    : '—'
-                  : `${progressLabel(p)} · ${p.hand.length} cards`}
-              </span>
+              ))}
             </div>
-          )
-        })}
-      </div>
-
-      {roundOver || matchOver ? (
-        <div className="rummy-hand-end">
-          <p className="rummy-hand-end-note">
-            {matchOver
-              ? `${state.players.find((p) => p.id === state.winnerId)?.name ?? 'Someone'} wins the match.`
-              : state.lastHandNote || 'Hand over.'}
-          </p>
-          {!matchOver ? (
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => {
-                if (controller) controller.nextHand()
-                else setFallback(dealNextPhaseItRound(state))
-              }}
-            >
-              Next hand
-            </button>
-          ) : controller?.newMatch ? (
-            <button type="button" className="btn primary" onClick={() => controller.newMatch?.()}>
-              New match
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="trick-current" aria-label="Piles">
-        <div className="rummy-piles">
-          <div className="rummy-pile">
-            <span className="pile-label">Stock ({state.stock.length})</span>
-            <button
-              type="button"
-              className={`ichi-face is-lg is-back${yourTurn && !needsChoice && !state.hasDrawn ? ' is-legal is-clickable' : ''}`}
-              disabled={!yourTurn || needsChoice || state.hasDrawn}
-              onClick={() => play({ t: 'drawStock' })}
-              aria-label="Draw from stock"
-            >
-              Draw
-            </button>
           </div>
-          <div className="rummy-pile">
-            <span className="pile-label">Discard</span>
-            {top ? (
-              <PhaseItCardFace
-                card={top}
-                size="lg"
-                legal={yourTurn && !needsChoice && !state.hasDrawn && !isSkip(top)}
-                onClick={
-                  yourTurn && !needsChoice && !state.hasDrawn && !isSkip(top)
-                    ? () => play({ t: 'drawDiscard' })
-                    : undefined
-                }
-              />
-            ) : (
-              <div className="ichi-face is-lg is-empty">—</div>
-            )}
-          </div>
-        </div>
-      </div>
+        ) : (
+          <>
+            <div className="ph-top">
+              <div className="pt-row">
+                <Pile label={canDraw ? 'Draw' : 'Stock'}>
+                  <CardBack
+                    size={anyLaid ? 'md' : 'lg'}
+                    label={state.stock.length}
+                    aria={`Stock, ${state.stock.length} cards${canDraw ? '. Draw' : ''}`}
+                    legal={canDraw}
+                    onClick={canDraw ? () => draw('drawStock') : undefined}
+                  />
+                </Pile>
+                <Pile label={canDraw && top && !isSkip(top) ? 'Take discard' : 'Discard'}>
+                  {top ? (
+                    <PhaseItCardFace
+                      card={top}
+                      size={anyLaid ? 'md' : 'lg'}
+                      legal={canDraw && !isSkip(top)}
+                      onClick={canDraw && !isSkip(top) ? () => draw('drawDiscard') : undefined}
+                    />
+                  ) : (
+                    <CardSlot size={anyLaid ? 'md' : 'lg'} aria="Empty discard" label="—" />
+                  )}
+                </Pile>
+              </div>
 
-      <div className="phaseit-melds" aria-label="Laid phases">
-        {state.players.map((p, pi) =>
-          p.phaseDown && p.laid.length ? (
-            <div key={p.id} className="phaseit-meld-row">
-              <span className="pile-label">
-                {p.name}
-                {pi === localIndex ? ' (you)' : ''} · {phaseLabel(p.phase)}
-              </span>
-              <div className="rummy-card-row">
-                {p.laid.map((m, mi) => {
-                  const canHitHere =
-                    mode === 'hit' &&
-                    hitTargets.some((t) => t.target === pi && t.meldIndex === mi)
-                  return (
-                    <div key={mi} className="phaseit-meld-group">
-                      <span className="muted tiny">{m.kind}</span>
-                      <div className="rummy-card-row">
-                        {m.cards.map((c) => (
-                          <PhaseItCardFace
-                            key={c.id}
-                            card={c}
-                            size="md"
-                            legal={canHitHere}
-                            onClick={
-                              canHitHere && selected[0]
-                                ? () =>
-                                    play({
-                                      t: 'hit',
-                                      cardId: selected[0]!,
-                                      target: pi,
-                                      meldIndex: mi,
-                                    })
-                                : undefined
-                            }
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })}
+              <div className="pt-panel ph-goal">
+                <h3>{def ? `Your goal · Phase ${def.id}: ${def.label}` : 'Your goal'}</h3>
+                {you.phaseDown ? (
+                  <p>Phase laid. Add cards to any meld on the table, then discard to go out.</p>
+                ) : def ? (
+                  <div className="ph-parts">
+                    {parts.map((p, i) => {
+                      const g = slots[i]
+                      const preview = !g && i === previewSlot && sel.length > 0
+                      const cards = g ? cardsOf(g) : preview ? selCards : []
+                      const ok = Boolean(g) || (preview && i === fitSlot)
+                      const bad = preview && !ok && cards.length >= partSize(p)
+                      return (
+                        <div key={i} className={`ph-part${ok ? ' is-ready' : bad ? ' is-bad' : ''}`}>
+                          <span className="ph-part-head">
+                            <span>
+                              {partLabel(p)}
+                              {ok ? ' ✓' : cards.length ? ` · ${cards.length}/${partSize(p)}` : ''}
+                            </span>
+                            {g ? (
+                              <button
+                                type="button"
+                                className="btn ghost"
+                                onClick={() => setGroups(slots.map((x, j) => (j === i ? null : x)))}
+                              >
+                                Undo
+                              </button>
+                            ) : null}
+                          </span>
+                          {cards.length ? <Fan cards={sortPhaseItHand(cards)} /> : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p>Choose a phase on your turn.</p>
+                )}
               </div>
             </div>
-          ) : null,
+
+            {anyLaid ? (
+              <div className="ph-melds" aria-label="Laid phases">
+                {state.players.map((p, pi) =>
+                  p.phaseDown && p.laid.length ? (
+                    <div key={p.id} className="ph-meld-owner">
+                      <span className="pt-label">{pi === localIndex ? 'Your melds' : `${p.name}'s melds`}</span>
+                      <div className="ph-meld-list">
+                        {p.laid.map((m, mi) => {
+                          const canHit = hitTargets.some((t) => t.target === pi && t.meldIndex === mi)
+                          const body = (
+                            <>
+                              <small>{canHit ? `Add to ${meldLabel(m).toLowerCase()}` : meldLabel(m)}</small>
+                              <Fan cards={orderedMeld(m)} />
+                            </>
+                          )
+                          return canHit && single ? (
+                            <button
+                              key={mi}
+                              type="button"
+                              className="ph-meld"
+                              aria-label={`Add ${cardName(single)} to ${p.name}'s ${meldLabel(m)}`}
+                              onClick={() => play({ t: 'hit', cardId: single.id, target: pi, meldIndex: mi })}
+                            >
+                              {body}
+                            </button>
+                          ) : (
+                            <div key={mi} className="ph-meld">
+                              {body}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : null,
+                )}
+              </div>
+            ) : null}
+          </>
         )}
-      </div>
+      </section>
 
-      {!you.phaseDown && yourTurn && state.hasDrawn && def ? (
-        <div className="phaseit-lay-panel">
-          <p className="muted">
-            Select cards for each part of <strong>{def.label}</strong>
-            {groups.length ? ` · locked ${groups.length}/${def.parts.length}` : ''}
-          </p>
-          {groups.map((g, i) => (
-            <div key={i} className="rummy-card-row">
-              <span className="muted tiny">Group {i + 1}</span>
-              {g.map((id) => {
-                const card = you.hand.find((c) => c.id === id)
-                return card ? <PhaseItCardFace key={id} card={card} size="md" dimmed /> : null
-              })}
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => setGroups((prev) => prev.filter((_, j) => j !== i))}
-              >
-                Undo
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <div className={`rummy-hand${yourTurn ? ' is-active' : ''}`} aria-label="Your hand">
-        {orderedHand.map((c) => {
-          const inGroup = groups.some((g) => g.includes(c.id))
-          const sel = selected.includes(c.id)
-          const interactive =
-            yourTurn &&
-            state.hasDrawn &&
-            !inGroup &&
-            (mode === 'lay' || mode === 'hit' || mode === 'discard' || !you.phaseDown)
-          return (
-            <button
-              key={c.id}
-              type="button"
-              className={`rummy-hand-slot ichi-hand-slot${sel ? ' is-selected' : ''}${interactive ? ' is-legal-slot' : ''}`}
-              disabled={!interactive}
-              onClick={() => {
-                if (mode === 'discard') {
-                  play({ t: 'discard', cardId: c.id })
-                  return
-                }
-                if (mode === 'hit') {
-                  setSelected([c.id])
-                  return
-                }
-                toggleSelect(c.id)
-              }}
-            >
-              <PhaseItCardFace card={c} size="md" legal={sel} dimmed={inGroup} />
+      <section className={`pt-dock${yourTurn ? ' is-mine' : ''}`} aria-label="Your hand">
+        <div className="pt-dock-bar">
+          <p className="pt-note">{hint || 'Your hand'}</p>
+          <div className="pt-actions">
+            <button type="button" className="btn ghost ph-sort" onClick={() => setByColor((v) => !v)}>
+              {byColor ? 'Sort by number' : 'Sort by color'}
             </button>
-          )
-        })}
-      </div>
-
-      <div className="rummy-actions">
-        {!roundOver && !matchOver && yourTurn && state.hasDrawn ? (
-          <>
-            {!you.phaseDown && def ? (
+            {acting && !you.phaseDown && def ? (
               <>
-                <button type="button" className="btn secondary" disabled={!selected.length} onClick={lockGroup}>
-                  Lock group
-                </button>
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={tryLay}
-                  disabled={groups.length + (selected.length ? 1 : 0) < def.parts.length && groups.length < def.parts.length}
-                >
-                  Lay phase
-                </button>
-                {suggest ? (
+                {suggest && !ready ? (
                   <button
                     type="button"
-                    className="btn ghost"
+                    className="btn secondary"
                     onClick={() => {
+                      setErr('')
                       setGroups(suggest)
                       setSelected([])
-                      setMode('lay')
                     }}
                   >
-                    Suggest
+                    Fill my phase
+                  </button>
+                ) : null}
+                {!ready && parts.length > 1 && fitSlot >= 0 ? (
+                  <button type="button" className="btn secondary" onClick={lockGroup}>
+                    Save group
+                  </button>
+                ) : null}
+                {ready ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => play({ t: 'layPhase', groups: filled as string[][] })}
+                  >
+                    Lay phase
                   </button>
                 ) : null}
               </>
             ) : null}
-            {you.phaseDown ? (
-              <>
-                <button
-                  type="button"
-                  className={`btn ${mode === 'hit' ? 'primary' : 'secondary'}`}
-                  onClick={() => {
-                    setMode((m) => (m === 'hit' ? 'play' : 'hit'))
-                    setSelected([])
-                  }}
-                >
-                  {mode === 'hit' ? 'Cancel hit' : 'Hit'}
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${mode === 'discard' ? 'primary' : 'secondary'}`}
-                  onClick={() => {
-                    setMode((m) => (m === 'discard' ? 'play' : 'discard'))
-                    setSelected([])
-                  }}
-                >
-                  {mode === 'discard' ? 'Cancel discard' : 'Discard'}
-                </button>
-              </>
-            ) : (
+            {acting ? (
               <button
                 type="button"
-                className={`btn ${mode === 'discard' ? 'primary' : 'ghost'}`}
+                className={single && !ready && !hitTargets.length ? 'btn primary' : 'btn secondary'}
+                disabled={!single}
+                onClick={() => single && play({ t: 'discard', cardId: single.id })}
+              >
+                {single ? `Discard ${cardLabel(single)}` : 'Discard'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="pt-hand">
+          {orderedHand.map((c) => {
+            const inGroup = locked.has(c.id)
+            const isSel = sel.includes(c.id)
+            const hittable = acting && you.phaseDown && hitTargetsFor(c).length > 0
+            return (
+              <HandSlot
+                key={c.id}
+                aria={`${cardName(c)}${inGroup ? ', in a saved group' : ''}`}
+                disabled={!acting || inGroup}
+                selected={isSel}
                 onClick={() => {
-                  setMode((m) => (m === 'discard' ? 'play' : 'discard'))
-                  setSelected([])
+                  setErr('')
+                  if (you.phaseDown) setSelected(isSel ? [] : [c.id])
+                  else setSelected(isSel ? sel.filter((x) => x !== c.id) : [...sel, c.id])
                 }}
               >
-                {mode === 'discard' ? 'Cancel discard' : 'Discard without laying'}
-              </button>
-            )}
-          </>
-        ) : null}
-      </div>
-      <p className="muted tiny rummy-hand-hint">
-        Draw, complete your phase (sets / runs / color), hit on any down melds, then discard. Skip skips the next player.
-      </p>
+                <PhaseItCardFace
+                  card={c}
+                  legal={hittable}
+                  selected={isSel}
+                  dimmed={inGroup}
+                  badge={acting && c.id === drawnId ? 'New' : undefined}
+                />
+              </HandSlot>
+            )
+          })}
+        </div>
+      </section>
     </div>
   )
 }

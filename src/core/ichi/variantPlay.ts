@@ -1,4 +1,4 @@
-import { faceColor, faceKind, palaceRank, sortIchiHand } from './deck'
+import { colorLabel, faceColor, faceKind, faceName, kindLabel, palaceRank, sortIchiHand } from './deck'
 import { scoreShedHand } from './score'
 import { cloneIchi, drawCards, nextIndex, topCard } from './state'
 import type { IchiCard, IchiColor, IchiMove, IchiState } from './types'
@@ -50,7 +50,7 @@ export function applyEights(state: IchiState, move: IchiMove): ApplyResult {
     next.colorPicker = null
     next.phase = 'play'
     next.current = nextIndex(next, next.current)
-    next.lastMessage = `Color is ${move.color}.`
+    next.lastMessage = `Color is ${colorLabel(move.color)}.`
     return { ok: true, state: next }
   }
   if (move.t === 'draw') {
@@ -73,6 +73,7 @@ export function applyEights(state: IchiState, move: IchiMove): ApplyResult {
     const me = next.current
     next.drawnPlayableId = null
     next.current = nextIndex(next, me)
+    next.lastMessage = `${next.players[me]!.name} passes.`
     return { ok: true, state: next }
   }
   if (move.t !== 'play') return { ok: false, error: 'Not an eights move' }
@@ -87,7 +88,7 @@ export function applyEights(state: IchiState, move: IchiMove): ApplyResult {
   next.discard.push(card)
   next.drawnPlayableId = null
   if (card.color) next.currentColor = card.color
-  next.log.push(`${pl.name} played ${card.kind}${card.color ?? ''}.`)
+  next.log.push(`${pl.name} played ${faceName(card.kind, card.color)}.`)
   if (pl.hand.length === 0) {
     scoreShedHand(next, me)
     return { ok: true, state: next }
@@ -123,7 +124,7 @@ export function applyDos(state: IchiState, move: IchiMove): ApplyResult {
     next.colorPickPile = null
     next.phase = 'play'
     next.current = nextIndex(next, next.current)
-    next.lastMessage = `Pile ${pile === 0 ? 'A' : 'B'} is ${move.color}.`
+    next.lastMessage = `Pile ${pile === 0 ? 'A' : 'B'} is ${colorLabel(move.color)}.`
     return { ok: true, state: next }
   }
   if (move.t === 'draw') {
@@ -156,13 +157,13 @@ export function applyDos(state: IchiState, move: IchiMove): ApplyResult {
       pushPile(next, 1, b)
       if (a.color) next.currentColor = a.color
       if (b.color) next.currentColorB = b.color
-      next.log.push(`${pl.name} plays double ${a.kind} on both piles.`)
+      next.log.push(`${pl.name} plays double ${kindLabel(a.kind)} on both piles.`)
     } else {
       const p = matchesPile(next, a, pile) ? pile : matchesPile(next, a, 0) ? 0 : 1
       pushPile(next, p, a)
       pushPile(next, p, b)
       if (b.color) setPileColor(next, p, b.color)
-      next.log.push(`${pl.name} plays double ${a.kind} on pile ${p === 0 ? 'A' : 'B'}.`)
+      next.log.push(`${pl.name} plays double ${kindLabel(a.kind)} on pile ${p === 0 ? 'A' : 'B'}.`)
     }
     if (pl.hand.length === 0) {
       scoreShedHand(next, me)
@@ -184,7 +185,7 @@ export function applyDos(state: IchiState, move: IchiMove): ApplyResult {
   pl.hand = sortIchiHand(pl.hand.filter((c) => c.id !== card.id))
   pushPile(next, pile, card)
   if (card.color) setPileColor(next, pile, card.color)
-  next.log.push(`${pl.name} → pile ${pile === 0 ? 'A' : 'B'} (${card.kind}${card.color ?? ''}).`)
+  next.log.push(`${pl.name} played ${faceName(card.kind, card.color)} on pile ${pile === 0 ? 'A' : 'B'}.`)
   if (pl.hand.length === 0) {
     scoreShedHand(next, me)
     return { ok: true, state: next }
@@ -220,7 +221,7 @@ export function applySwitch(state: IchiState, move: IchiMove): ApplyResult {
     next.colorPicker = null
     next.phase = 'play'
     next.current = nextIndex(next, next.current)
-    next.lastMessage = `Color is ${move.color}.`
+    next.lastMessage = `Color is ${colorLabel(move.color)}.`
     return { ok: true, state: next }
   }
   if (move.t === 'draw') {
@@ -249,7 +250,7 @@ export function applySwitch(state: IchiState, move: IchiMove): ApplyResult {
   pl.hand = sortIchiHand(pl.hand.filter((c) => c.id !== card.id))
   next.discard.push(card)
   if (card.color) next.currentColor = card.color
-  next.log.push(`${pl.name} played ${card.kind}${card.color ?? ''}.`)
+  next.log.push(`${pl.name} played ${faceName(card.kind, card.color)}.`)
   if (pl.hand.length === 0) {
     scoreShedHand(next, me)
     return { ok: true, state: next }
@@ -274,6 +275,7 @@ export function applySwitch(state: IchiState, move: IchiMove): ApplyResult {
     next.phase = 'colorPick'
     next.colorPicker = me
     next.current = me
+    next.lastMessage = `${pl.name} names a color.`
     return { ok: true, state: next }
   }
   if (card.kind === 'skip') {
@@ -353,7 +355,7 @@ export function applyPalace(state: IchiState, move: IchiMove): ApplyResult {
   else pl.palaceDown = (pl.palaceDown ?? []).filter((c) => c.id !== card.id)
 
   next.discard.push(card)
-  next.log.push(`${pl.name} played ${card.kind}${card.color ?? ''} (${zone}).`)
+  next.log.push(`${pl.name} played ${faceName(card.kind, card.color)} (${zone}).`)
 
   // 2 resets / wild burns
   if (card.kind === 'wild' || card.kind === 'wdf') {
@@ -406,7 +408,7 @@ export function applyFlip(state: IchiState, move: IchiMove): ApplyResult {
     next.colorPicker = null
     next.phase = 'play'
     next.current = nextIndex(next, next.current)
-    next.lastMessage = `Color is ${move.color}.`
+    next.lastMessage = `Color is ${colorLabel(move.color)}.`
     return { ok: true, state: next }
   }
   if (move.t === 'draw') {
@@ -432,7 +434,8 @@ export function applyFlip(state: IchiState, move: IchiMove): ApplyResult {
   )
   next.discard.push(card)
   if (col) next.currentColor = col
-  next.log.push(`${pl.name} played ${k}${col ?? ''} (${s}).`)
+  next.log.push(`${pl.name} played ${faceName(k, col)} (${s}).`)
+  next.lastMessage = next.log[next.log.length - 1]!
   if (pl.hand.length === 1) {
     next.ichiCalled[me] = false
     next.ichiPending = me

@@ -1,4 +1,4 @@
-import { isWild, sortIchiHand } from './deck'
+import { colorLabel, faceName, isWild, sortIchiHand } from './deck'
 import { scoreShedHand } from './score'
 import { cloneIchi, drawCards, nextIndex, topCard } from './state'
 import type { IchiCard, IchiColor, IchiMove, IchiState } from './types'
@@ -146,7 +146,7 @@ function applyClassic(state: IchiState, move: IchiMove): IchiApplyResult {
     const picker = next.colorPicker
     const colors: IchiColor[] = ['R', 'Y', 'G', 'B']
     if (!colors.includes(move.color)) return { ok: false, error: 'Pick R/Y/G/B' }
-    next.log.push(`${next.players[picker]!.name} names ${move.color}.`)
+    next.log.push(`${next.players[picker]!.name} names ${colorLabel(move.color)}.`)
     next.currentColor = move.color
     next.colorPicker = null
     if (next.wdfPlayer != null) {
@@ -157,7 +157,7 @@ function applyClassic(state: IchiState, move: IchiMove): IchiApplyResult {
     }
     next.phase = 'play'
     next.current = nextIndex(next, picker)
-    next.lastMessage = `Color is ${move.color}.`
+    next.lastMessage = `Color is ${colorLabel(move.color)}.`
     return { ok: true, state: next }
   }
 
@@ -254,7 +254,7 @@ function applyClassic(state: IchiState, move: IchiMove): IchiApplyResult {
     next.discard.push(card)
     next.drawnPlayableId = null
     if (card.color) next.currentColor = card.color
-    next.log.push(`${pl.name} played ${card.kind}${card.color ?? ''}.`)
+    next.log.push(`${pl.name} played ${faceName(card.kind, card.color)}.`)
     if (pl.hand.length === 1) {
       // Fresh obligation each time you drop to one card (after draws, etc.).
       next.ichiCalled[me] = false

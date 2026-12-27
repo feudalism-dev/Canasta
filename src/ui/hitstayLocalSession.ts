@@ -1,5 +1,6 @@
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import {
+  addExtraBot,
   advanceTimedPhase,
   applyBet,
   applyReveal,
@@ -15,6 +16,7 @@ import {
   type EngineState,
   type TurnType,
 } from '../core/hitstay/gameEngine'
+import { TABLE_SEATS } from '../core/hitstay/types'
 
 export const HITSTAY_BOT_MS = 700
 export const HITSTAY_TICK_MS = 200
@@ -35,10 +37,10 @@ export type HitStayLocalSession = {
   destroy: () => void
 }
 
-export function startHitStaySolo(name: string, playerCount: number): HitStayLocalSession {
-  const n = Math.max(2, Math.min(5, Math.floor(playerCount) || 2))
+export function startHitStaySolo(name: string, playerCount: number, extraBot = false): HitStayLocalSession {
+  const n = Math.max(2, Math.min(TABLE_SEATS, Math.floor(playerCount) || 2))
   const localUuid = 'you'
-  let state = bootMatch(name, n, localUuid)
+  let state = bootMatch(name, n, localUuid, extraBot)
   const listeners = new Set<() => void>()
   let timer: ReturnType<typeof setInterval> | null = null
   let lastBotAt = 0
@@ -116,7 +118,7 @@ export function startHitStaySolo(name: string, playerCount: number): HitStayLoca
       return { ok: true }
     },
     newMatch: () => {
-      state = bootMatch(name, n, localUuid)
+      state = bootMatch(name, n, localUuid, extraBot)
       lastBotAt = 0
       notify()
     },
@@ -132,7 +134,7 @@ export function startHitStaySolo(name: string, playerCount: number): HitStayLoca
   }
 }
 
-function bootMatch(name: string, playerCount: number, localUuid: string): EngineState {
+function bootMatch(name: string, playerCount: number, localUuid: string, extraBot: boolean): EngineState {
   let state = createLobby('solo', localUuid, name || 'You')
   const filled = fillBots(state, playerCount)
   if (filled.ok) {
@@ -147,6 +149,10 @@ function bootMatch(name: string, playerCount: number, localUuid: string): Engine
         return named
       }),
     }
+  }
+  if (extraBot) {
+    const extra = addExtraBot(state, BOT_NAMES[playerCount - 1] ?? 'Computer')
+    if (extra.ok) state = extra.state
   }
   const started = startMatch(state, Math.random, Date.now())
   return started.ok ? started.state : state

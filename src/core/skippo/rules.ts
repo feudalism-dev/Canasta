@@ -153,8 +153,8 @@ export function applySkippoMove(state: SkippoState, move: SkippoMove): SkippoApp
           p.source === move.source &&
           p.builder === move.builder &&
           (move.source !== 'hand' || p.card.id === move.cardId) &&
-          (move.source !== 'discard' || p.discardIndex === move.discardIndex) &&
-          (move.source !== 'stock' || p.card.id === (stockTop(next.players[i]!)?.id ?? '')),
+          (move.cardId == null || p.card.id === move.cardId) &&
+          (move.source !== 'discard' || p.discardIndex === move.discardIndex),
       )
       if (match) {
         jumper = i

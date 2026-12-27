@@ -1,6 +1,6 @@
 # Hit, Stay — rules
 
-2 to 5 players. 30 chips each. Last player with chips wins the match.
+2 to 5 players. The table seats up to four people; the fifth seat is reserved for an optional computer player. 30 chips each. Last player with chips wins the match.
 
 ## Deck (35)
 

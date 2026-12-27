@@ -4,6 +4,7 @@ import {
   colorLabel,
   faceColor,
   faceKind,
+  faceName,
   kindCornerLabel,
   kindLabel,
   ICHI_COLORS,
@@ -13,6 +14,20 @@ import { applyIchiMove, legalPlays } from '../core/ichi/rules'
 import { createIchiMatch, dealNextIchiRound, topCard } from '../core/ichi/state'
 import type { IchiCard, IchiColor, IchiMove, IchiState, IchiVariant } from '../core/ichi/types'
 import { ichiTip, ichiVariantLabel } from '../core/ichi/variants'
+import {
+  CardBack,
+  CardSlot,
+  HandSlot,
+  Loading,
+  MiniBacks,
+  Pile,
+  ResultPanel,
+  Seat,
+  TableCard,
+  TableHeader,
+  TurnBanner,
+} from './ParlorTable'
+import { seatName, tableLine } from './parlorTableText'
 
 export type IchiBoardController = {
   state: IchiState
@@ -33,10 +48,14 @@ type Props = {
 }
 
 const COLOR_CSS: Record<IchiColor, string> = {
-  R: '#b33a2b',
-  Y: '#c9a227',
-  G: '#2a7a4b',
-  B: '#2a5f8f',
+  R: '#b8322a',
+  Y: '#e0b52a',
+  G: '#1f7445',
+  B: '#245c96',
+}
+
+function cardAria(card: IchiCard, side: 'light' | 'dark') {
+  return faceName(faceKind(card, side), faceColor(card, side))
 }
 
 function IchiCardFace({
@@ -44,58 +63,45 @@ function IchiCardFace({
   size = 'md',
   dimmed,
   legal,
+  selected,
   side = 'light',
   onClick,
 }: {
   card: IchiCard
-  size?: 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg'
   dimmed?: boolean
   legal?: boolean
+  selected?: boolean
   side?: 'light' | 'dark'
   onClick?: () => void
 }) {
   const col = faceColor(card, side)
   const kind = faceKind(card, side)
-  const bg = col ? COLOR_CSS[col] : '#1e2a33'
-  const label = kindLabel(kind)
-  const corner = kindCornerLabel(kind)
-  const long = label.length > 3
-  const cls = `ichi-face is-${size}${dimmed ? ' is-dim' : ''}${legal ? ' is-legal' : ''}${onClick ? ' is-clickable' : ''}${side === 'dark' ? ' is-dark-side' : ''}${long ? ' is-long-label' : ''}`
-  const aria = `${label}${col ? ` ${colorLabel(col)}` : ' wild'}${side === 'dark' ? ' (dark)' : ''}`
-  const body = (
-    <>
-      <span className="ichi-face-corner">{corner}</span>
-      <span className="ichi-face-center">{label}</span>
-      <span className="ichi-face-corner is-br">{corner}</span>
-    </>
-  )
-  if (onClick) {
-    return (
-      <button type="button" className={cls} style={{ background: bg }} onClick={onClick} aria-label={aria}>
-        {body}
-      </button>
-    )
-  }
+  const label = kind === 'reverse' ? 'Reverse' : kind === 'wild' ? 'Wild' : kindLabel(kind)
+  const corner = kind === 'skip' ? '⊘' : kind === 'reverse' ? '⇄' : kind === 'flip' ? 'F' : kindCornerLabel(kind)
   return (
-    <div className={cls} style={{ background: bg }} aria-label={aria}>
-      {body}
-    </div>
+    <TableCard
+      tone={col ?? (kind === 'flip' ? 'plum' : 'wild')}
+      label={label}
+      corner={corner}
+      size={size}
+      dim={dimmed}
+      legal={legal}
+      selected={selected}
+      aria={cardAria(card, side)}
+      onClick={onClick}
+    />
   )
 }
 
-function phaseTip(state: IchiState): string {
-  if (state.phase === 'colorPick') return 'Name the next color for the table.'
-  if (state.phase === 'challenge') {
-    return 'Wild Draw Four: accept (draw 4) or challenge if you think they held the prior color.'
-  }
-  if (state.pendingDraw > 0) return `Draw stack is ${state.pendingDraw} — play a 2/+2/+4 or Draw to take them.`
-  if (state.drawnPlayableId) return 'You drew a playable card — play it, or Pass to keep it and end your turn.'
-  if (state.config.variant === 'palace') return 'Equal or higher on the pile. No play? Take the pile.'
-  if (state.config.variant === 'dos') return 'Play onto pile A or B. Matching numbers can go as a double.'
-  if (state.config.variant === 'flip') {
-    return `Table is ${state.flipSide}. Match that side’s color/symbol. Flip turns the deck.`
-  }
-  return ichiTip(state.config.variant)
+function ColorTag({ color, prefix }: { color: IchiColor; prefix?: string }) {
+  return (
+    <span className="ic-color">
+      <span className="ic-swatch" style={{ background: COLOR_CSS[color] }} aria-hidden />
+      {prefix ? `${prefix} ` : ''}
+      {colorLabel(color)}
+    </span>
+  )
 }
 
 export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controller }: Props) {
@@ -103,6 +109,7 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
   const [fallback, setFallback] = useState<IchiState | null>(null)
   const [err, setErr] = useState('')
   const [aiThinking, setAiThinking] = useState(false)
+  const [pendingPile, setPendingPile] = useState<string | null>(null)
   const fallbackRef = useRef(fallback)
   fallbackRef.current = fallback
   const pumpGen = useRef(0)
@@ -160,7 +167,7 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
       : state?.phase === 'challenge' && state.challengeTarget != null
         ? state.challengeTarget
         : state?.current
-  const yourTurn = state != null && actor === localIndex
+  const yourTurn = state != null && !roundOver && !matchOver && actor === localIndex
   const actingName = state?.players[actor ?? 0]?.name ?? 'Someone'
 
   const legal = useMemo(
@@ -169,8 +176,29 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
   )
   const legalIds = new Set(legal.map((c) => c.id))
 
+  const resumeFallback = (next: IchiState) => {
+    setFallback(next)
+    fallbackRef.current = next
+    const gen = ++pumpGen.current
+    void pumpIchiBots(next, {
+      isCancelled: () => gen !== pumpGen.current,
+      onThinking: (on) => {
+        if (gen === pumpGen.current) setAiThinking(on)
+      },
+      onStep: (step) => {
+        if (gen !== pumpGen.current) return
+        fallbackRef.current = step
+        setFallback(step)
+      },
+      getState: () => fallbackRef.current ?? next,
+    }).then((done) => {
+      if (gen === pumpGen.current) setFallback(done)
+    })
+  }
+
   const play = (move: IchiMove) => {
     setErr('')
+    setPendingPile(null)
     if (controller) {
       const res = controller.submit(move)
       if (!res.ok) setErr(res.error)
@@ -183,57 +211,40 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
       setErr(res.error)
       return
     }
-    setFallback(res.state)
-    fallbackRef.current = res.state
-    const gen = ++pumpGen.current
-    void pumpIchiBots(res.state, {
-      isCancelled: () => gen !== pumpGen.current,
-      onThinking: setAiThinking,
-      onStep: (next) => {
-        fallbackRef.current = next
-        if (gen === pumpGen.current) setFallback(next)
-      },
-      getState: () => fallbackRef.current ?? res.state,
-    }).then((next) => {
-      if (gen === pumpGen.current) setFallback(next)
-    })
+    resumeFallback(res.state)
   }
 
-  if (!state || !you) {
-    return (
-      <div className="shell-game ichi-board">
-        <p className="muted">Dealing…</p>
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
-      </div>
-    )
-  }
+  if (!state || !you) return <Loading text="Dealing…" onExit={onExit} />
 
   const game = state.config.variant
   const faceSide = state.flipSide
   const top = topCard(state, 0)
   const topB = game === 'dos' ? topCard(state, 1) : null
-  const status =
-    thinking && !yourTurn
-      ? `${actingName} is thinking…`
-      : state.lastMessage || phaseTip(state)
-  const ranked = [...state.players].sort((a, b) => b.score - a.score)
-  const leaderId = ranked[0]?.id
+  const over = roundOver || matchOver
+  const playing = yourTurn && state.phase === 'play'
+  const scoreOf = (p: (typeof state.players)[0]) => (game === 'palace' ? (p.handsWon ?? 0) : p.score)
+  const ranked = [...state.players].sort((a, b) => scoreOf(b) - scoreOf(a))
+  const leaderId =
+    scoreOf(ranked[0]!) > 0 && (!ranked[1] || scoreOf(ranked[1]) < scoreOf(ranked[0]!)) ? ranked[0]!.id : null
   const handScoreById = new Map((state.lastHandScores ?? []).map((l) => [l.playerId, l]))
   const playTo = state.config.playTo
   const orderedHand = sortIchiHand(you.hand, faceSide)
+  const choosingPile = playing && pendingPile && legalIds.has(pendingPile) ? pendingPile : null
   const playCard = (cardId: string) => {
     if (game === 'dos') {
       const onA = legalPlays(state, localIndex, 0).some((c) => c.id === cardId)
       const onB = legalPlays(state, localIndex, 1).some((c) => c.id === cardId)
-      play({ t: 'play', cardId, pile: onA ? 0 : onB ? 1 : 0 })
+      if (onA && onB) {
+        setPendingPile(pendingPile === cardId ? null : cardId)
+        return
+      }
+      play({ t: 'play', cardId, pile: onB ? 1 : 0 })
       return
     }
     play({ t: 'play', cardId })
   }
   const dosDouble = (() => {
-    if (game !== 'dos' || !yourTurn || state.phase !== 'play') return null
+    if (game !== 'dos' || !playing) return null
     const byKind = new Map<string, IchiCard[]>()
     for (const c of you.hand) {
       if (c.kind === 'wild' || c.kind === 'wdf') continue
@@ -243,316 +254,381 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
     }
     for (const [, list] of byKind) {
       if (list.length < 2) continue
-      if (legalIds.has(list[0]!.id) || legalIds.has(list[1]!.id)) {
-        return [list[0]!.id, list[1]!.id] as [string, string]
-      }
+      const first = list.find((c) => legalIds.has(c.id))
+      const second = first && list.find((c) => c.id !== first.id)
+      if (first && second) return [first, second] as const
     }
     return null
   })()
 
+  const callsIchi = game === 'classic' || game === 'flip'
+  const canCall =
+    !over &&
+    callsIchi &&
+    you.hand.length === 1 &&
+    !state.ichiCalled[localIndex] &&
+    (state.ichiPending === localIndex || yourTurn)
+  const canDraw =
+    playing && game !== 'palace' && !state.drawnPlayableId && (legal.length === 0 || state.pendingDraw > 0)
+  const canPass = playing && Boolean(state.drawnPlayableId)
+  const palaceUp = you.palaceUp ?? []
+  const palaceDown = you.palaceDown ?? []
+  const blindTurn = game === 'palace' && playing && !you.hand.length && !palaceUp.length && palaceDown.length > 0
+  const newMatch = controller
+    ? controller.newMatch
+    : () =>
+        resumeFallback(
+          createIchiMatch(
+            state.players.map((p) => p.name),
+            state.players.map((p) => p.isComputer),
+            game,
+          ),
+        )
+  const winner = state.players.find((p) => p.id === state.winnerId)
+  const handWinner = [...(state.lastHandScores ?? [])].sort((a, b) => b.delta - a.delta)[0]
+
+  const title = over
+    ? matchOver
+      ? 'Match over'
+      : 'Hand over'
+    : canCall && state.ichiPending === localIndex
+      ? 'One card left — call Ichi!'
+      : yourTurn
+        ? state.phase === 'colorPick'
+          ? 'Choose the next color'
+          : state.phase === 'challenge'
+            ? 'Accept or challenge the +4'
+            : choosingPile
+              ? 'Choose pile A or B'
+              : canPass
+                ? 'Play the card you drew, or pass'
+                : state.pendingDraw > 0
+                  ? `Stack on or draw ${state.pendingDraw}`
+                  : blindTurn
+                    ? 'Flip a face-down card'
+                    : legal.length === 0
+                      ? game === 'palace'
+                        ? 'No play — take the pile'
+                        : 'No play — draw a card'
+                      : 'Your turn — play a card'
+        : thinking
+          ? `${actingName} is playing…`
+          : `${actingName}'s turn`
+
+  const hint = over
+    ? ''
+    : !yourTurn
+      ? canCall
+        ? 'Call Ichi before the next player moves.'
+        : `Waiting for ${actingName}.`
+      : state.phase === 'colorPick'
+        ? 'Pick a color above.'
+        : state.phase === 'challenge'
+          ? 'Choose whether to challenge above.'
+          : choosingPile
+            ? 'This card fits both piles. Tap the pile you want.'
+            : canPass
+              ? 'Only the drawn card can be played now.'
+              : state.pendingDraw > 0
+                ? `Play a 2, +2 or +4 to pass the stack on, or draw ${state.pendingDraw}.`
+                : game === 'palace'
+                  ? 'Play an equal or higher card. 2 resets the pile and Wild clears it.'
+                  : legal.length
+                    ? 'Tap a highlighted card to play it.'
+                    : 'Nothing in your hand matches.'
+
+  const renderPile = (card: IchiCard | null, pile: 0 | 1) => {
+    const onClick = choosingPile ? () => play({ t: 'play', cardId: choosingPile, pile }) : undefined
+    if (!card) return <CardSlot size="lg" aria="Empty pile" label="—" onClick={onClick} />
+    return <IchiCardFace card={card} size="lg" side={faceSide} legal={Boolean(onClick)} onClick={onClick} />
+  }
+
   return (
-    <div className={`shell-game ichi-board rummy-board${yourTurn ? ' is-your-turn' : ''}`}>
-      <header className="rummy-head">
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
-        <div>
-          <h2>
-            {ichiVariantLabel(game)} · {state.players.length} players
-          </h2>
-          <p className="muted">
-            Hand {state.round}
-            {playTo != null
-              ? game === 'palace'
-                ? ` · first to ${playTo} hand wins`
-                : ` · first to ${playTo}`
-              : ''}
-            {` · ${colorLabel(state.currentColor)}`}
-            {game === 'dos' ? ` / ${colorLabel(state.currentColorB)}` : ''}
-            {game === 'flip' ? ` · ${faceSide} side` : ''}
-            {state.direction === 1 ? ' · clockwise' : ' · counter-clockwise'}
-          </p>
-          <p className="rummy-tip">{ichiTip(game)}</p>
-        </div>
-      </header>
+    <div className="pt-root ic-root">
+      <TableHeader
+        title={ichiVariantLabel(game)}
+        meta={`Hand ${state.round}${playTo != null ? (game === 'palace' ? ` · first to ${playTo} wins` : ` · first to ${playTo}`) : ''}`}
+        tip={ichiTip(game)}
+      />
 
-      <div
-        className={`rummy-turn-banner is-${yourTurn ? 'you' : thinking ? 'wait' : 'other'}`}
-        role="status"
-      >
-        <strong>
-          {thinking && !yourTurn
-            ? 'Computers are thinking…'
-            : yourTurn
-              ? state.phase === 'colorPick'
-                ? 'Choose a color'
-                : state.phase === 'challenge'
-                  ? 'Accept or challenge +4'
-                  : 'Your turn'
-              : `${actingName}'s turn`}
-        </strong>
-        <span>{status}</span>
-      </div>
-
-      {err ? <p className="error">{err}</p> : null}
-
-      <div className="rummy-scoreboard" aria-label="Match scores">
+      <div className="pt-seats" aria-label="Players">
         {state.players.map((p, pi) => {
           const line = handScoreById.get(p.id)
-          const isLeader = p.id === leaderId
-          const isWinner = matchOver && p.id === state.winnerId
-          const isTheirTurn = !roundOver && !matchOver && actor === pi
+          const tags: string[] = []
+          if (!matchOver && p.id === leaderId) tags.push('Lead')
+          if (!over && state.ichiCalled[pi] && p.hand.length === 1) tags.push('Ichi!')
           return (
-            <div
+            <Seat
               key={p.id}
-              className={`rummy-score-card${isLeader ? ' is-leader' : ''}${isWinner ? ' is-winner' : ''}${isTheirTurn ? ' is-turn' : ''}`}
+              name={seatName(p.name, pi === localIndex)}
+              score={scoreOf(p)}
+              scoreLabel={game === 'palace' ? 'Hands won' : 'Points'}
+              turn={!over && actor === pi}
+              winner={matchOver && p.id === state.winnerId}
+              tags={tags}
+              detail={
+                over
+                  ? line
+                    ? `+${line.delta} this hand`
+                    : '—'
+                  : game === 'palace'
+                    ? `${p.hand.length} in hand · ${(p.palaceUp ?? []).length} up · ${(p.palaceDown ?? []).length} down`
+                    : `${p.hand.length} card${p.hand.length === 1 ? '' : 's'}`
+              }
             >
-              <span className="rummy-score-name">
-                {p.name}
-                {pi === localIndex ? ' (you)' : ''}
-                {isWinner ? ' — wins' : isLeader && !matchOver ? ' · lead' : ''}
-                {state.ichiCalled[pi] && p.hand.length === 1 ? ' · Ichi!' : ''}
-              </span>
-              <span className="rummy-score-total">{p.score}</span>
-              {roundOver || matchOver ? (
-                <span className="rummy-score-delta">
-                  {line ? `${line.delta > 0 ? '+' : ''}${line.delta} this hand` : '—'}
-                </span>
-              ) : (
-                <span className="rummy-score-delta">
-                  {game === 'palace'
-                    ? `${p.hand.length}h / ${(p.palaceUp ?? []).length}↑ / ${(p.palaceDown ?? []).length}↓ · ${p.handsWon ?? 0} wins`
-                    : `${p.hand.length} card${p.hand.length === 1 ? '' : 's'}`}
-                  {isTheirTurn ? (pi === localIndex ? ' · YOUR TURN' : ' · THEIR TURN') : ''}
-                </span>
-              )}
-            </div>
+              {!over && game !== 'palace' ? <MiniBacks count={p.hand.length} /> : null}
+            </Seat>
           )
         })}
       </div>
 
-      {roundOver || matchOver ? (
-        <div className="rummy-hand-end">
-          <p className="rummy-hand-end-note">
-            {matchOver
-              ? `Match over — ${state.players.find((p) => p.id === state.winnerId)?.name ?? 'winner'} wins.`
-              : state.lastHandNote ?? 'Hand over.'}
-          </p>
-          <div className="rummy-actions">
+      <TurnBanner
+        mine={yourTurn || canCall}
+        title={title}
+        detail={over ? '' : (state.lastMessage ?? '')}
+        error={err}
+      />
+
+      <section className="pt-table" aria-label="Table">
+        {over ? (
+          <ResultPanel
+            title={
+              matchOver
+                ? `${winner?.name ?? 'Someone'} wins the match`
+                : `${handWinner?.name ?? 'Someone'} wins the hand`
+            }
+            note={
+              matchOver
+                ? game === 'palace'
+                  ? `${winner?.handsWon ?? 0} hands won`
+                  : `${winner?.score ?? 0} points`
+                : `+${handWinner?.delta ?? 0} points from the cards left in other hands.`
+            }
+          >
             {roundOver ? (
               <button
                 type="button"
                 className="btn primary"
                 onClick={() => {
                   if (controller) controller.nextHand()
-                  else setFallback(dealNextIchiRound(state))
+                  else resumeFallback(dealNextIchiRound(state))
                 }}
               >
                 Deal next hand
               </button>
             ) : null}
-            <button
-              type="button"
-              className={matchOver ? 'btn primary' : 'btn secondary'}
-              onClick={() => {
-                if (controller?.newMatch) controller.newMatch()
-                else if (!controller) {
-                  setFallback(
-                    createIchiMatch(
-                      state.players.map((p) => p.name),
-                      state.players.map((p) => p.isComputer),
-                      variant,
-                    ),
-                  )
-                }
-              }}
-            >
-              New match
-            </button>
+            {newMatch ? (
+              <button type="button" className={matchOver ? 'btn primary' : 'btn secondary'} onClick={newMatch}>
+                New match
+              </button>
+            ) : null}
             <button type="button" className="btn ghost" onClick={onExit}>
               Leave table
             </button>
-          </div>
-        </div>
-      ) : null}
+          </ResultPanel>
+        ) : (
+          <>
+            <div className="pt-row">
+              {game !== 'palace' ? (
+                <Pile label={canDraw ? 'Tap to draw' : 'Stock'}>
+                  <CardBack
+                    label={state.stock.length}
+                    aria={`Stock, ${state.stock.length} cards${canDraw ? '. Draw' : ''}`}
+                    legal={canDraw}
+                    onClick={canDraw ? () => play({ t: 'draw' }) : undefined}
+                  />
+                </Pile>
+              ) : null}
+              <Pile label={game === 'dos' ? `Pile A · ${colorLabel(state.currentColor)}` : game === 'palace' ? `Pile · ${state.discard.length}` : 'Discard'}>
+                {renderPile(top, 0)}
+              </Pile>
+              {game === 'dos' ? (
+                <Pile label={`Pile B · ${colorLabel(state.currentColorB)}`}>{renderPile(topB, 1)}</Pile>
+              ) : null}
 
-      <div className="trick-current ichi-table" aria-label="Ichi table">
-        <span className="pile-label">
-          {game === 'dos'
-            ? `Pile A ${colorLabel(state.currentColor)} · Pile B ${colorLabel(state.currentColorB)}`
-            : `Color ${colorLabel(state.currentColor)}`}
-          {game === 'flip' ? ` · ${faceSide}` : ''}
-          {state.direction === 1 ? ' · clockwise' : ' · counter-clockwise'}
-          {` · stock ${state.stock.length}`}
-          {state.pendingDraw > 0 ? ` · draw ${state.pendingDraw}` : ''}
-        </span>
-        <div className="rummy-piles ichi-piles">
-          <div className="rummy-pile" aria-label="Stock">
-            <span className="pile-label">Stock</span>
-            <div className="ichi-face is-lg is-back">
-              <span className="ichi-face-center">{state.stock.length}</span>
-            </div>
-          </div>
-          <div className="rummy-pile" aria-label={game === 'dos' ? 'Pile A' : 'Discard'}>
-            <span className="pile-label">{game === 'dos' ? 'Pile A' : 'Discard'}</span>
-            {top ? (
-              <IchiCardFace card={top} size="lg" side={faceSide} />
-            ) : (
-              <div className="ichi-face is-lg is-empty">—</div>
-            )}
-          </div>
-          {game === 'dos' ? (
-            <div className="rummy-pile" aria-label="Pile B">
-              <span className="pile-label">Pile B</span>
-              {topB ? (
-                <IchiCardFace card={topB} size="lg" side={faceSide} />
+              {yourTurn && state.phase === 'colorPick' ? (
+                <div className="pt-panel ic-choice">
+                  <h3>
+                    {game === 'dos' ? `Color for pile ${state.colorPickPile === 1 ? 'B' : 'A'}` : 'Next color'}
+                  </h3>
+                  <div className="ic-colors">
+                    {ICHI_COLORS.map((c) => {
+                      const held = you.hand.filter((h) => faceColor(h, faceSide) === c).length
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          className={`btn ic-color-btn is-${c}`}
+                          style={{ background: COLOR_CSS[c] }}
+                          onClick={() => play({ t: 'chooseColor', color: c })}
+                        >
+                          {colorLabel(c)} ({held})
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <p className="pt-note">Numbers show how many of each color you hold.</p>
+                </div>
+              ) : yourTurn && state.phase === 'challenge' ? (
+                <div className="pt-panel ic-choice">
+                  <h3>Wild Draw Four</h3>
+                  <p>
+                    {state.players[state.wdfPlayer ?? 0]?.name ?? 'The last player'} played +4. Challenge if you
+                    think they held {state.colorBeforeWdf ? colorLabel(state.colorBeforeWdf) : 'the previous color'}.
+                    A failed challenge costs you 6 cards.
+                  </p>
+                  <div className="pt-actions">
+                    <button type="button" className="btn secondary" onClick={() => play({ t: 'acceptWdf' })}>
+                      Draw 4
+                    </button>
+                    <button type="button" className="btn primary" onClick={() => play({ t: 'challenge' })}>
+                      Challenge
+                    </button>
+                  </div>
+                </div>
               ) : (
-                <div className="ichi-face is-lg is-empty">—</div>
+                <div className="pt-panel ic-status">
+                  {game === 'palace' ? (
+                    <span className="ic-color">Equal or higher</span>
+                  ) : game === 'dos' ? (
+                    <>
+                      <ColorTag color={state.currentColor} prefix="A" />
+                      <ColorTag color={state.currentColorB} prefix="B" />
+                    </>
+                  ) : (
+                    <>
+                      <span className="pt-label" style={{ textAlign: 'left' }}>
+                        Current color
+                      </span>
+                      <ColorTag color={state.currentColor} />
+                    </>
+                  )}
+                  <span>
+                    {state.direction === 1 ? '↻ Clockwise' : '↺ Counter-clockwise'}
+                  </span>
+                  {game === 'flip' ? <span>{faceSide === 'dark' ? 'Dark side' : 'Light side'}</span> : null}
+                  {state.pendingDraw > 0 ? <span className="ic-alert">Draw stack: {state.pendingDraw}</span> : null}
+                </div>
               )}
             </div>
-          ) : (
-            <div
-              className="ichi-color-badge"
-              style={{ borderColor: COLOR_CSS[state.currentColor] }}
-              aria-label={`Current color ${colorLabel(state.currentColor)}`}
-            >
-              <span
-                className="ichi-color-swatch"
-                style={{ background: COLOR_CSS[state.currentColor] }}
-              />
-              <strong>{colorLabel(state.currentColor)}</strong>
-            </div>
-          )}
-        </div>
-        {game === 'palace' && (you.palaceUp?.length || you.palaceDown?.length) ? (
-          <div className="ichi-palace-row">
-            <span className="pile-label">Your up cards</span>
-            <div className="rummy-card-row">
-              {(you.palaceUp ?? []).map((c) => (
-                <IchiCardFace
-                  key={c.id}
-                  card={c}
-                  size="md"
-                  side={faceSide}
-                  legal={yourTurn && state.phase === 'play' && legalIds.has(c.id)}
-                  onClick={
-                    yourTurn && state.phase === 'play' && legalIds.has(c.id)
-                      ? () => playCard(c.id)
-                      : undefined
-                  }
-                />
+
+            <ul className="ic-log" aria-label="Recent plays">
+              {state.log
+                .filter((l) => l !== state.lastMessage)
+                .slice(-3)
+                .map((l, i) => (
+                <li key={`${state.log.length}-${i}`}>{tableLine(l)}</li>
               ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section className={`pt-dock${yourTurn ? ' is-mine' : ''}`} aria-label="Your hand">
+        {!over ? (
+          <div className="pt-dock-bar">
+            <p className="pt-note">{hint}</p>
+            <div className="pt-actions">
+              {canCall ? (
+                <button type="button" className="btn primary ic-call" onClick={() => play({ t: 'callIchi' })}>
+                  Call Ichi!
+                </button>
+              ) : null}
+              {playing && game === 'palace' ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={legal.length > 0}
+                  onClick={() => play({ t: 'takePile' })}
+                >
+                  Take the pile
+                </button>
+              ) : null}
+              {canPass ? (
+                <button type="button" className="btn secondary" onClick={() => play({ t: 'pass' })}>
+                  Pass and keep it
+                </button>
+              ) : null}
+              {playing && game !== 'palace' && !canPass ? (
+                <button
+                  type="button"
+                  className={canDraw ? 'btn primary' : 'btn secondary'}
+                  disabled={!canDraw}
+                  onClick={() => play({ t: 'draw' })}
+                >
+                  {state.pendingDraw > 0 ? `Draw ${state.pendingDraw}` : 'Draw a card'}
+                </button>
+              ) : null}
+              {dosDouble ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => play({ t: 'playTwo', cardIds: [dosDouble[0].id, dosDouble[1].id] })}
+                >
+                  Play pair of {kindLabel(dosDouble[0].kind)}
+                </button>
+              ) : null}
             </div>
-            <span className="muted tiny">
-              Down cards: {(you.palaceDown ?? []).length} (blind when hand & ups are gone)
-            </span>
           </div>
         ) : null}
-        <p className="muted tiny">{phaseTip(state)}</p>
-      </div>
 
-      <div className={`rummy-hand${yourTurn ? ' is-active' : ''}`} aria-label="Your hand">
-        {orderedHand.map((c) => {
-          const can = yourTurn && state.phase === 'play' && legalIds.has(c.id)
-          const illegal = yourTurn && state.phase === 'play' && !can
-          return (
-            <button
-              key={c.id}
-              type="button"
-              className={`rummy-hand-slot ichi-hand-slot${illegal ? ' is-illegal' : ''}${can ? ' is-legal-slot' : ''}`}
-              disabled={!can}
-              onClick={() => playCard(c.id)}
-            >
-              <IchiCardFace card={c} size="md" dimmed={illegal} legal={can} side={faceSide} />
-            </button>
-          )
-        })}
-      </div>
-      <p className="muted tiny rummy-hand-hint">
-        Highlighted cards are legal plays · Tap one to play
-        {(game === 'classic' || game === 'flip') && you.hand.length === 1
-          ? ' · Don’t forget Call Ichi!'
-          : ''}
-      </p>
-
-      <div className="rummy-actions">
-        {!roundOver &&
-        !matchOver &&
-        (game === 'classic' || game === 'flip') &&
-        you.hand.length === 1 &&
-        !state.ichiCalled[localIndex] &&
-        (state.ichiPending === localIndex || yourTurn) ? (
-          <button type="button" className="btn primary" onClick={() => play({ t: 'callIchi' })}>
-            Call Ichi!
-          </button>
-        ) : null}
-        {!roundOver && !matchOver && state.phase === 'play' && yourTurn ? (
-          <>
-            {game === 'palace' ? (
-              <button
-                type="button"
-                className="btn secondary"
-                disabled={legal.length > 0}
-                onClick={() => play({ t: 'takePile' })}
-              >
-                Take the pile
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn secondary"
-                disabled={legal.length > 0 && !state.drawnPlayableId && state.pendingDraw === 0}
-                onClick={() => play(state.drawnPlayableId ? { t: 'pass' } : { t: 'draw' })}
-              >
-                {state.drawnPlayableId
-                  ? 'Pass (keep drawn card)'
-                  : state.pendingDraw > 0
-                    ? `Draw ${state.pendingDraw}`
-                    : 'Draw from stock'}
-              </button>
-            )}
-            {dosDouble ? (
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => play({ t: 'playTwo', cardIds: dosDouble })}
-              >
-                Play matching pair
-              </button>
+        {game === 'palace' && (palaceUp.length || palaceDown.length) ? (
+          <div className="pt-row">
+            {palaceUp.length ? (
+              <Pile label="Face-up cards">
+                <div className="ic-palace">
+                  {palaceUp.map((c) => {
+                    const can = playing && legalIds.has(c.id)
+                    return (
+                      <IchiCardFace
+                        key={c.id}
+                        card={c}
+                        side={faceSide}
+                        legal={can}
+                        onClick={can ? () => playCard(c.id) : undefined}
+                      />
+                    )
+                  })}
+                </div>
+              </Pile>
             ) : null}
-          </>
+            {palaceDown.length ? (
+              <Pile label={blindTurn ? 'Tap one to flip it' : 'Face-down cards'}>
+                <div className="ic-palace">
+                  {palaceDown.map((c, i) => (
+                    <CardBack
+                      key={c.id}
+                      size="md"
+                      label="?"
+                      aria={`Face-down card ${i + 1}`}
+                      legal={blindTurn}
+                      onClick={blindTurn ? () => play({ t: 'play', cardId: c.id }) : undefined}
+                    />
+                  ))}
+                </div>
+              </Pile>
+            ) : null}
+          </div>
         ) : null}
 
-        {!roundOver && !matchOver && state.phase === 'colorPick' && yourTurn ? (
-          <>
-            <span className="muted">Name the color:</span>
-            {ICHI_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className="btn primary ichi-color-btn"
-                style={{ background: COLOR_CSS[c], borderColor: COLOR_CSS[c] }}
-                onClick={() => play({ t: 'chooseColor', color: c })}
+        <div className="pt-hand">
+          {orderedHand.map((c) => {
+            const can = playing && legalIds.has(c.id)
+            const sel = choosingPile === c.id
+            return (
+              <HandSlot
+                key={c.id}
+                aria={cardAria(c, faceSide)}
+                disabled={!can}
+                selected={sel}
+                onClick={() => playCard(c.id)}
               >
-                {colorLabel(c)}
-              </button>
-            ))}
-          </>
-        ) : null}
-
-        {!roundOver && !matchOver && state.phase === 'challenge' && yourTurn ? (
-          <>
-            <button type="button" className="btn secondary" onClick={() => play({ t: 'acceptWdf' })}>
-              Draw 4 (accept)
-            </button>
-            <button type="button" className="btn primary" onClick={() => play({ t: 'challenge' })}>
-              Challenge +4
-            </button>
-          </>
-        ) : null}
-      </div>
-
-      <p className="muted tiny">{state.log.slice(-3).join(' · ')}</p>
+                <IchiCardFace card={c} dimmed={playing && !can} legal={can} selected={sel} side={faceSide} />
+              </HandSlot>
+            )
+          })}
+        </div>
+      </section>
     </div>
   )
 }

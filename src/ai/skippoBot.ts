@@ -10,7 +10,7 @@ function toMove(
     t,
     source: p.source,
     builder: p.builder,
-    cardId: p.source === 'hand' || p.source === 'discard' ? p.card.id : undefined,
+    cardId: p.source === 'hand' || p.source === 'discard' || t === 'jumpIn' ? p.card.id : undefined,
     discardIndex: p.discardIndex,
   }
 }

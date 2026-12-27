@@ -264,6 +264,7 @@ function AppInner() {
   const [codemasterLocal, setCodemasterLocal] = useState<CodeMasterLocalSession | null>(null)
   const [codemasterError, setCodemasterError] = useState<string | null>(null)
   const [hitstayPlayerCount, setHitstayPlayerCount] = useState(2)
+  const [hitstayExtraBot, setHitstayExtraBot] = useState(false)
   const [hitstayPlay, setHitstayPlay] = useState(urlPlayHitStay)
   const [hitstayLocal, setHitstayLocal] = useState<HitStayLocalSession | null>(null)
   const [hitstayError, setHitstayError] = useState<string | null>(null)
@@ -864,7 +865,7 @@ function AppInner() {
     setHitstayLocal(null)
     setHitstayPlay(false)
     if (fam === 'hitstay') {
-      const n = Math.max(2, hitstayPlayerCount)
+      const n = Math.max(2, Math.min(4, hitstayPlayerCount))
       if (tableHud && slBoot?.slCap) {
         try {
           await tableClaimSolo(slBoot.slCap, slBoot.uid, slBoot.seat, n)
@@ -872,7 +873,7 @@ function AppInner() {
           push(e instanceof Error ? e.message : 'Could not claim table')
         }
       }
-      const ctrl = startHitStaySolo(name, n)
+      const ctrl = startHitStaySolo(name, n, hitstayExtraBot)
       setLocal(null)
       setPeer(null)
       setRummyPeer(null)
@@ -909,7 +910,7 @@ function AppInner() {
       setHitstayPlay(true)
       slMatchKind.current = tableHud ? 'solo' : 'none'
       setScreen('game')
-      push(`Hit, Stay — ${n} players.`)
+      push(`Hit, Stay — ${ctrl.state.players.length} players.`)
       return
     }
     if (fam === 'codemaster') {
@@ -1722,6 +1723,8 @@ function AppInner() {
         onCodemasterHouse={setCodemasterHouse}
         hitstayPlayerCount={hitstayPlayerCount}
         onHitstayPlayerCount={setHitstayPlayerCount}
+        hitstayExtraBot={hitstayExtraBot}
+        onHitstayExtraBot={setHitstayExtraBot}
         onCreatedMp={async (roomCode) => {
           peer?.destroy()
           local?.destroy()
@@ -2536,6 +2539,8 @@ function AppInner() {
         <HitStaySetup
           playerCount={hitstayPlayerCount}
           onPlayerCount={setHitstayPlayerCount}
+          extraBot={hitstayExtraBot}
+          onExtraBot={setHitstayExtraBot}
           onStartSolo={() => {
             setFamily('hitstay')
             void startLocal('hitstay')

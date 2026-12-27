@@ -194,4 +194,13 @@ describe('Skippo public board', () => {
     expect(back.playerCount).toBe(3)
     expect(back.players).toHaveLength(3)
   })
+
+  it('jump-in from stock uses the named card owner', () => {
+    const s = createSkippoMatch(['A', 'B', 'C'], [false, false, false], 'jumpin', 35)
+    s.players[1]!.stock.push({ id: 'b1', rank: 1 })
+    s.players[2]!.stock.push({ id: 'c1', rank: 1 })
+    const res = applySkippoMove(s, { t: 'jumpIn', source: 'stock', cardId: 'c1', builder: 0 })
+    if (!res.ok) throw new Error(res.error)
+    expect(res.state.builders[0]!.cards[0]!.id).toBe('c1')
+  })
 })

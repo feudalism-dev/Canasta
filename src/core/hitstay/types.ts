@@ -112,6 +112,10 @@ export const DECK_COMPOSITION: Record<number, number> = {
 
 export const STARTING_CHIPS = 30
 export const MAX_SEATS = 5
+/** Physical table seats. Humans may only sit here. */
+export const TABLE_SEATS = 4
+/** The fifth seat is reserved for an optional computer player. */
+export const EXTRA_BOT_SEAT = 4
 export const MIN_PLAYERS = 2
 export const LIMIT_MIN = 5
 export const LIMIT_MAX = 12

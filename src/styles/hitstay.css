@@ -649,6 +649,31 @@
   font-size: 0.92rem;
 }
 
+.hs-setup label.hs-setup-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+.hs-setup-check input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: #e8b84a;
+}
+
+.hs-extra-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #e8b84a;
+  white-space: nowrap;
+}
+
 .hs-setup select,
 .hs-setup button {
   font: inherit;

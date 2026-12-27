@@ -125,6 +125,8 @@ type Props = {
   onCodemasterHouse: (h: CodeMasterHouse) => void
   hitstayPlayerCount: number
   onHitstayPlayerCount: (n: number) => void
+  hitstayExtraBot: boolean
+  onHitstayExtraBot: (on: boolean) => void
   onFamily: (family: GameFamily) => void
   partnership: boolean
   onPartnership: (v: boolean) => void
@@ -213,6 +215,8 @@ export function SlTableScreens({
   onCodemasterHouse,
   hitstayPlayerCount,
   onHitstayPlayerCount,
+  hitstayExtraBot,
+  onHitstayExtraBot,
   onFamily,
   partnership,
   onPartnership,
@@ -641,6 +645,8 @@ export function SlTableScreens({
           <HitStaySetup
             playerCount={hitstayPlayerCount}
             onPlayerCount={onHitstayPlayerCount}
+            extraBot={hitstayExtraBot}
+            onExtraBot={onHitstayExtraBot}
             disabled={!canEditRules || seatedBrowser}
             busy={busy}
             onStartSolo={() => void onStartSolo()}
@@ -991,7 +997,7 @@ export function SlTableScreens({
                     : isCodemasterTable
                       ? 'Solo races the secret code (bots fill extra seats). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
                     : isHitstayTable
-                      ? 'Solo fills empty seats with bots (2–5). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
+                      ? 'Solo fills empty table seats with bots (2–4), plus an optional extra computer player. Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
                     : isRummyTable
                       ? 'Solo and multiplayer use your player count — empty chairs are computers.'
                       : 'Multiplayer is always four hands. Seating picks teams — empty chairs are computers.'}

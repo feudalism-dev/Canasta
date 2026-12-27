@@ -3,8 +3,20 @@ import { pumpSkippoBots } from '../ai/skippoBot'
 import { cardLabel, sortSkippoHand } from '../core/skippo/deck'
 import { applySkippoMove, legalJumpIns, legalPlays, type LegalPlay } from '../core/skippo/rules'
 import { createSkippoMatch, dealNextSkippoRound, stockTop } from '../core/skippo/state'
-import type { SkippoCard, SkippoMove, SkippoState, SkippoVariant } from '../core/skippo/types'
+import type { SkippoCard, SkippoMove, SkippoSource, SkippoState, SkippoVariant } from '../core/skippo/types'
 import { partnerIndex, skippoTip, skippoVariantLabel } from '../core/skippo/variants'
+import {
+  CardSlot,
+  HandSlot,
+  Loading,
+  ResultPanel,
+  Seat,
+  TableCard,
+  TableHeader,
+  TurnBanner,
+  type CardTone,
+} from './ParlorTable'
+import { seatName } from './parlorTableText'
 
 export type SkippoBoardController = {
   state: SkippoState
@@ -24,44 +36,53 @@ type Props = {
   controller?: SkippoBoardController | null
 }
 
+type Index = 0 | 1 | 2 | 3
+
+function toneOf(card: SkippoCard): CardTone {
+  if (card.rank == null) return 'wild'
+  if (card.rank <= 4) return 'B'
+  if (card.rank <= 8) return 'G'
+  return 'R'
+}
+
+function cardName(card: SkippoCard): string {
+  return card.rank == null ? 'Skippo wild' : String(card.rank)
+}
+
 function SkippoCardFace({
   card,
   size = 'md',
-  dimmed,
   legal,
+  dimmed,
+  selected,
+  badge,
   onClick,
   title,
 }: {
   card: SkippoCard
-  size?: 'md' | 'lg'
-  dimmed?: boolean
+  size?: 'sm' | 'md' | 'lg'
   legal?: boolean
+  dimmed?: boolean
+  selected?: boolean
+  badge?: string
   onClick?: () => void
   title?: string
 }) {
-  const label = cardLabel(card)
   const wild = card.rank == null
-  const bg = wild ? '#3d2a4a' : '#2a5f6f'
-  const cls = `ichi-face skippo-face is-${size}${dimmed ? ' is-dim' : ''}${legal ? ' is-legal' : ''}${onClick ? ' is-clickable' : ''}${wild ? ' is-wild' : ''}`
-  const aria = title || (wild ? 'Skippo wild' : String(card.rank))
-  const body = (
-    <>
-      <span className="ichi-face-corner">{label}</span>
-      <span className="ichi-face-center">{label}</span>
-      <span className="ichi-face-corner is-br">{label}</span>
-    </>
-  )
-  if (onClick) {
-    return (
-      <button type="button" className={cls} style={{ background: bg }} onClick={onClick} aria-label={aria}>
-        {body}
-      </button>
-    )
-  }
   return (
-    <div className={cls} style={{ background: bg }} aria-label={aria}>
-      {body}
-    </div>
+    <TableCard
+      tone={toneOf(card)}
+      label={wild ? (size === 'sm' ? 'S' : 'Skippo') : cardLabel(card)}
+      corner={cardLabel(card)}
+      size={size}
+      legal={legal}
+      dim={dimmed}
+      selected={selected}
+      badge={badge}
+      aria={title || cardName(card)}
+      onClick={onClick}
+      plain
+    />
   )
 }
 
@@ -71,9 +92,9 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
   const [err, setErr] = useState('')
   const [aiThinking, setAiThinking] = useState(false)
   const [selected, setSelected] = useState<{
-    source: 'hand' | 'stock' | 'discard'
+    source: SkippoSource
     cardId: string
-    discardIndex?: 0 | 1 | 2 | 3
+    discardIndex?: Index
   } | null>(null)
   const [discardMode, setDiscardMode] = useState(false)
   const fallbackRef = useRef(fallback)
@@ -128,13 +149,7 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
   const matchOver = state?.phase === 'matchEnd'
   const yourTurn = state != null && state.current === localIndex && state.phase === 'play'
   const actingName = state?.players[state.current]?.name ?? 'Someone'
-  const jumpMode =
-    state != null &&
-    state.config.jumpIn &&
-    state.phase === 'play' &&
-    !yourTurn &&
-    !roundOver &&
-    !matchOver
+  const jumpMode = state != null && state.config.jumpIn && state.phase === 'play' && !yourTurn
 
   const legal = useMemo(
     () =>
@@ -145,6 +160,26 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
           : [],
     [state, yourTurn, jumpMode, localIndex, tick],
   )
+
+  const resumeFallback = (next: SkippoState) => {
+    setFallback(next)
+    fallbackRef.current = next
+    const gen = ++pumpGen.current
+    void pumpSkippoBots(next, {
+      isCancelled: () => gen !== pumpGen.current,
+      onThinking: (on) => {
+        if (gen === pumpGen.current) setAiThinking(on)
+      },
+      onStep: (step) => {
+        if (gen !== pumpGen.current) return
+        fallbackRef.current = step
+        setFallback(step)
+      },
+      getState: () => fallbackRef.current ?? next,
+    }).then((done) => {
+      if (gen === pumpGen.current) setFallback(done)
+    })
+  }
 
   const play = (move: SkippoMove) => {
     setErr('')
@@ -162,43 +197,23 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
       setErr(res.error)
       return
     }
-    setFallback(res.state)
-    fallbackRef.current = res.state
-    const gen = ++pumpGen.current
-    void pumpSkippoBots(res.state, {
-      isCancelled: () => gen !== pumpGen.current,
-      onThinking: setAiThinking,
-      onStep: (next) => {
-        fallbackRef.current = next
-        if (gen === pumpGen.current) setFallback(next)
-      },
-      getState: () => fallbackRef.current ?? res.state,
-    }).then((next) => {
-      if (gen === pumpGen.current) setFallback(next)
-    })
+    resumeFallback(res.state)
   }
 
-  if (!state || !you) {
-    return (
-      <div className="shell-game skippo-board">
-        <p className="muted">Dealing…</p>
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
-      </div>
-    )
-  }
+  if (!state || !you) return <Loading text="Dealing…" onExit={onExit} />
 
-  const status =
-    thinking && !yourTurn
-      ? `${actingName} is thinking…`
-      : state.lastMessage || skippoTip(state.config.variant)
+  const over = roundOver || matchOver
   const ranked = [...state.players].sort((a, b) => b.score - a.score)
-  const leaderId = ranked[0]?.id
+  const leaderId =
+    ranked[0]!.score > 0 && (!ranked[1] || ranked[1].score < ranked[0]!.score) ? ranked[0]!.id : null
   const handScoreById = new Map((state.lastHandScores ?? []).map((l) => [l.playerId, l]))
   const playTo = state.config.playTo
   const orderedHand = sortSkippoHand(you.hand)
   const myStockTop = stockTop(you)
+  const winnerIdx = state.players.findIndex((p) => p.id === state.winnerId)
+  const winner = state.players[winnerIdx]
+  const winnerPartner = state.config.partners && winnerIdx >= 0 ? partnerIndex(state, winnerIdx) : null
+  const myPartner = state.config.partners ? partnerIndex(state, localIndex) : null
 
   const playsFor = (source: LegalPlay['source'], cardId: string, discardIndex?: number) =>
     legal.filter(
@@ -209,15 +224,26 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
     )
 
   const moveKind = jumpMode ? ('jumpIn' as const) : ('play' as const)
-  const canInteract = yourTurn || jumpMode
+  const canJump = jumpMode && legal.length > 0
+  const canInteract = yourTurn || canJump
+  const discarding = yourTurn && discardMode
 
-  const onSelectCard = (
-    source: 'hand' | 'stock' | 'discard',
-    cardId: string,
-    discardIndex?: 0 | 1 | 2 | 3,
-  ) => {
+  const submitPlay = (source: SkippoSource, cardId: string, builder: Index, discardIndex?: Index) =>
+    play({
+      t: moveKind,
+      source,
+      builder,
+      cardId: source === 'hand' || moveKind === 'jumpIn' ? cardId : undefined,
+      discardIndex,
+    })
+
+  const onSelectCard = (source: SkippoSource, cardId: string, discardIndex?: Index) => {
     if (!canInteract) return
-    if (yourTurn && discardMode && source === 'hand') {
+    if (selected?.cardId === cardId) {
+      setSelected(null)
+      return
+    }
+    if (discarding && source === 'hand') {
       setSelected({ source, cardId })
       return
     }
@@ -226,301 +252,307 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
       if (source === 'hand' && yourTurn) setSelected({ source, cardId })
       return
     }
-    if (opts.length === 1) {
+    const needs = new Set(opts.map((p) => state.builders[p.builder]!.next))
+    if (needs.size === 1) {
       const p = opts[0]!
-      play({
-        t: moveKind,
-        source: p.source,
-        builder: p.builder,
-        cardId: p.source === 'hand' ? p.card.id : undefined,
-        discardIndex: p.discardIndex,
-      })
+      submitPlay(p.source, p.card.id, p.builder, p.discardIndex)
       return
     }
     setSelected({ source, cardId, discardIndex })
   }
 
+  const sel = canInteract ? selected : null
   const builderTargets =
-    selected && !discardMode
-      ? playsFor(selected.source, selected.cardId, selected.discardIndex).map((p) => p.builder)
-      : []
+    sel && !discarding ? playsFor(sel.source, sel.cardId, sel.discardIndex).map((p) => p.builder) : []
+  const selHand = sel?.source === 'hand' ? you.hand.find((c) => c.id === sel.cardId) : undefined
+  const canDiscardSel = yourTurn && selHand != null && (discarding || builderTargets.length === 0)
+
+  const newMatch = controller
+    ? controller.newMatch
+    : () =>
+        resumeFallback(
+          createSkippoMatch(
+            state.players.map((p) => p.name),
+            state.players.map((p) => p.isComputer),
+            state.config.variant,
+          ),
+        )
+
+  const lastLog = state.log[state.log.length - 1] ?? state.lastMessage ?? ''
+
+  const title = over
+    ? matchOver
+      ? 'Match over'
+      : 'Hand over'
+    : yourTurn
+      ? builderTargets.length
+        ? 'Choose a building pile'
+        : canDiscardSel
+          ? 'Choose a discard pile'
+          : discarding
+            ? 'Pick a card to discard'
+            : legal.length
+              ? 'Your turn — build, then discard'
+              : 'No plays — discard a card'
+      : canJump
+        ? 'Jump in with an exact match'
+        : thinking
+          ? `${actingName} is playing…`
+          : `${actingName}'s turn`
+
+  const hint = over
+    ? ''
+    : builderTargets.length
+      ? 'Tap a highlighted building pile, or tap the card again to cancel.'
+      : canDiscardSel
+        ? `Tap one of your discard piles to drop ${cardName(selHand!)} and end your turn.`
+        : discarding
+          ? 'Tap the hand card you want to discard.'
+          : yourTurn
+            ? legal.length
+              ? 'Tap a highlighted card to play it. Tap any other hand card to discard it.'
+              : 'Tap a hand card, then one of your discard piles.'
+            : canJump
+              ? 'Tap a highlighted card to jump in out of turn.'
+              : you.hand.length
+                ? `Waiting for ${actingName}.`
+                : `Waiting for ${actingName}. You draw 5 cards on your turn.`
 
   return (
-    <div
-      className={`shell-game skippo-board rummy-board${yourTurn || jumpMode ? ' is-your-turn' : ''}`}
-    >
-      <header className="rummy-head">
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
-        <div>
-          <h2>
-            {skippoVariantLabel(state.config.variant)} · {state.players.length} players
-            {state.config.partners ? ' · partners' : ''}
-          </h2>
-          <p className="muted">
-            Hand {state.round}
-            {playTo != null ? ` · first to ${playTo}` : ''}
-            {` · stock ${state.config.stockSize}`}
-            {` · draw ${state.draw.length}`}
-          </p>
-          <p className="rummy-tip">{skippoTip(state.config.variant)}</p>
-        </div>
-      </header>
+    <div className="pt-root sk-root">
+      <TableHeader
+        title={skippoVariantLabel(state.config.variant)}
+        meta={`Hand ${state.round}${playTo != null ? ` · first to ${playTo}` : ''} · ${state.draw.length} in draw pile`}
+        tip={skippoTip(state.config.variant)}
+      />
 
-      <div
-        className={`rummy-turn-banner is-${yourTurn || jumpMode ? 'you' : thinking ? 'wait' : 'other'}`}
-        role="status"
-      >
-        <strong>
-          {thinking && !yourTurn && !jumpMode
-            ? 'Computers are thinking…'
-            : yourTurn
-              ? discardMode
-                ? 'Discard one card to end your turn'
-                : 'Your turn — play, then discard'
-              : jumpMode && legal.length
-                ? 'Jump in! Exact rank on a builder'
-                : `${actingName}'s turn`}
-        </strong>
-        <span>{status}</span>
-      </div>
-
-      {err ? <p className="error">{err}</p> : null}
-
-      <div className="rummy-scoreboard" aria-label="Match scores">
+      <div className="pt-seats" aria-label="Players">
         {state.players.map((p, pi) => {
           const line = handScoreById.get(p.id)
-          const isLeader = p.id === leaderId
-          const isWinner = matchOver && p.id === state.winnerId
-          const isTheirTurn = !roundOver && !matchOver && state.current === pi
           const top = stockTop(p)
+          const scored = pi === winnerIdx || pi === winnerPartner
+          const tags: string[] = []
+          if (myPartner === pi) tags.push('Partner')
+          if (!matchOver && p.id === leaderId) tags.push('Lead')
           return (
-            <div
+            <Seat
               key={p.id}
-              className={`rummy-score-card${isLeader ? ' is-leader' : ''}${isWinner ? ' is-winner' : ''}${isTheirTurn ? ' is-turn' : ''}`}
+              name={seatName(p.name, pi === localIndex)}
+              score={p.score}
+              scoreLabel="Points"
+              turn={!over && state.current === pi}
+              winner={matchOver && scored}
+              tags={tags}
+              detail={
+                over
+                  ? `+${scored ? (line?.delta ?? 0) : 0} this hand`
+                  : `${p.stock.length} left in stock`
+              }
             >
-              <span className="rummy-score-name">
-                {p.name}
-                {pi === localIndex ? ' (you)' : ''}
-                {state.config.partners && partnerIndex(state, localIndex) === pi ? ' · partner' : ''}
-                {isWinner ? ' — wins' : isLeader && !matchOver ? ' · lead' : ''}
-              </span>
-              <span className="rummy-score-total">{p.score}</span>
-              {roundOver || matchOver ? (
-                <span className="rummy-score-delta">
-                  {line ? `${line.delta > 0 ? '+' : ''}${line.delta} this hand` : '—'}
+              {!over && pi !== localIndex ? (
+                <span className="sk-seat-cards">
+                  {top ? <SkippoCardFace card={top} size="sm" title={`Stock top ${cardName(top)}`} /> : null}
+                  <span className="sk-seat-gap" />
+                  {p.discards.map((pile, di) => {
+                    const d = pile[pile.length - 1]
+                    return d ? (
+                      <SkippoCardFace key={di} card={d} size="sm" title={`Discard ${di + 1}: ${cardName(d)}`} />
+                    ) : (
+                      <CardSlot key={di} size="sm" aria={`Discard ${di + 1} empty`} />
+                    )
+                  })}
                 </span>
-              ) : (
-                <span className="rummy-score-delta">
-                  stock {p.stock.length}
-                  {top ? ` · top ${cardLabel(top)}` : ''}
-                  {isTheirTurn ? (pi === localIndex ? ' · YOUR TURN' : ' · THEIR TURN') : ''}
-                </span>
-              )}
-            </div>
+              ) : null}
+            </Seat>
           )
         })}
       </div>
 
-      {roundOver || matchOver ? (
-        <div className="rummy-hand-end">
-          <p className="rummy-hand-end-note">
-            {matchOver
-              ? `${state.players.find((p) => p.id === state.winnerId)?.name ?? 'Someone'} wins the match.`
-              : state.lastHandNote || 'Hand over.'}
-          </p>
-          {!matchOver ? (
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => {
-                if (controller) controller.nextHand()
-                else setFallback(dealNextSkippoRound(state))
-              }}
-            >
-              Next hand
-            </button>
-          ) : controller?.newMatch ? (
-            <button type="button" className="btn primary" onClick={() => controller.newMatch?.()}>
-              New match
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      <TurnBanner mine={yourTurn || canJump} title={title} detail={over ? '' : lastLog} error={err} />
 
-      <div className="trick-current skippo-table" aria-label="Skippo builders">
-        <span className="pile-label">Building piles (need next number)</span>
-        <div className="rummy-piles skippo-builders">
-          {state.builders.map((b, bi) => {
-            const top = b.cards[b.cards.length - 1] ?? null
-            const canDrop = canInteract && builderTargets.includes(bi as 0 | 1 | 2 | 3)
-            return (
-              <div key={bi} className="rummy-pile">
-                <span className="pile-label">
-                  B{bi + 1} · need {b.next > 12 ? '—' : b.next}
-                </span>
-                {top ? (
-                  <SkippoCardFace
-                    card={top}
-                    size="lg"
-                    legal={canDrop}
-                    onClick={
-                      canDrop && selected
-                        ? () =>
-                            play({
-                              t: moveKind,
-                              source: selected.source,
-                              builder: bi as 0 | 1 | 2 | 3,
-                              cardId: selected.source === 'hand' ? selected.cardId : undefined,
-                              discardIndex: selected.discardIndex,
-                            })
-                        : undefined
-                    }
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className={`ichi-face is-lg is-empty${canDrop ? ' is-legal' : ''}`}
-                    disabled={!canDrop}
-                    onClick={() => {
-                      if (!canDrop || !selected) return
-                      play({
-                        t: moveKind,
-                        source: selected.source,
-                        builder: bi as 0 | 1 | 2 | 3,
-                        cardId: selected.source === 'hand' ? selected.cardId : undefined,
-                        discardIndex: selected.discardIndex,
-                      })
-                    }}
-                  >
-                    {b.next}
+      <section className="pt-table" aria-label="Building piles">
+        {over ? (
+          <ResultPanel
+            title={
+              matchOver
+                ? `${winner?.name ?? 'Someone'} wins the match`
+                : `${winner?.name ?? 'Someone'} wins the hand`
+            }
+            note={matchOver ? state.lastMessage : state.lastHandNote}
+          >
+            {roundOver ? (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  if (controller) controller.nextHand()
+                  else resumeFallback(dealNextSkippoRound(state))
+                }}
+              >
+                Deal next hand
+              </button>
+            ) : newMatch ? (
+              <button type="button" className="btn primary" onClick={newMatch}>
+                New match
+              </button>
+            ) : null}
+            <button type="button" className="btn ghost" onClick={onExit}>
+              Leave table
+            </button>
+          </ResultPanel>
+        ) : (
+          <>
+            <span className="pt-label">Building piles · 1 to 12</span>
+            <div className="pt-row">
+              {state.builders.map((b, bi) => {
+                const idx = bi as Index
+                const top = b.cards[b.cards.length - 1] ?? null
+                const canDrop = sel != null && builderTargets.includes(idx)
+                const onClick = canDrop
+                  ? () => submitPlay(sel.source, sel.cardId, idx, sel.discardIndex)
+                  : undefined
+                const aria = `Building pile ${bi + 1}, needs ${b.next}`
+                return (
+                  <div key={bi} className="sk-builder">
+                    <span className="sk-need">Needs {b.next}</span>
+                    {top ? (
+                      <SkippoCardFace
+                        card={top}
+                        size="lg"
+                        legal={canDrop}
+                        onClick={onClick}
+                        title={aria}
+                        badge={top.rank == null ? `as ${b.next - 1}` : undefined}
+                      />
+                    ) : (
+                      <CardSlot size="lg" label="1" aria={aria} onClick={onClick} />
+                    )}
+                    <span className="sk-progress" aria-hidden>
+                      <span style={{ width: `${((b.next - 1) / 12) * 100}%` }} />
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className={`pt-dock sk-dock${canInteract ? ' is-mine' : ''}`} aria-label="Your cards">
+        {!over ? (
+          <div className="pt-dock-bar">
+            <p className="pt-note">{hint}</p>
+            {yourTurn ? (
+              <div className="pt-actions">
+                {sel && !discarding ? (
+                  <button type="button" className="btn ghost" onClick={() => setSelected(null)}>
+                    Cancel
                   </button>
+                ) : null}
+                {canDiscardSel && !discarding ? null : (
+                <button
+                  type="button"
+                  className={`btn ${discarding || legal.length ? 'secondary' : 'primary'}`}
+                  disabled={!you.hand.length}
+                  onClick={() => {
+                    setDiscardMode(!discarding)
+                    setSelected(!discarding && selHand ? { source: 'hand', cardId: selHand.id } : null)
+                  }}
+                >
+                  {discarding ? 'Cancel discard' : 'Discard to end turn'}
+                </button>
                 )}
               </div>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="skippo-you-row">
-        <div className="rummy-pile" aria-label="Your stock">
-          <span className="pile-label">Your stock ({you.stock.length})</span>
-          {myStockTop ? (
-            <SkippoCardFace
-              card={myStockTop}
-              size="lg"
-              legal={canInteract && !discardMode && playsFor('stock', myStockTop.id).length > 0}
-              onClick={
-                canInteract && !discardMode
-                  ? () => onSelectCard('stock', myStockTop.id)
-                  : undefined
-              }
-            />
-          ) : (
-            <div className="ichi-face is-lg is-empty">—</div>
-          )}
-        </div>
-        <div className="skippo-discards" aria-label="Your discard piles">
-          <span className="pile-label">Your discards</span>
-          <div className="rummy-card-row">
-            {you.discards.map((pile, di) => {
-              const top = pile[pile.length - 1]
-              const canPlay =
-                canInteract &&
-                !discardMode &&
-                top &&
-                playsFor('discard', top.id, di as 0 | 1 | 2 | 3).length > 0
-              const canReceive =
-                yourTurn && discardMode && selected?.source === 'hand'
-              return (
-                <div key={di} className="rummy-pile">
-                  <span className="pile-label">D{di + 1}</span>
-                  {top ? (
-                    <SkippoCardFace
-                      card={top}
-                      size="md"
-                      legal={Boolean(canPlay || canReceive)}
-                      onClick={
-                        canReceive
-                          ? () =>
-                              play({
-                                t: 'discard',
-                                cardId: selected!.cardId,
-                                discardIndex: di as 0 | 1 | 2 | 3,
-                              })
-                          : canPlay
-                            ? () => onSelectCard('discard', top.id, di as 0 | 1 | 2 | 3)
-                            : undefined
-                      }
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      className={`ichi-face is-md is-empty${canReceive ? ' is-legal' : ''}`}
-                      disabled={!canReceive}
-                      onClick={() => {
-                        if (!canReceive || !selected) return
-                        play({
-                          t: 'discard',
-                          cardId: selected.cardId,
-                          discardIndex: di as 0 | 1 | 2 | 3,
-                        })
-                      }}
-                    >
-                      —
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      </div>
-
-      <div className={`rummy-hand${canInteract ? ' is-active' : ''}`} aria-label="Your hand">
-        {orderedHand.map((c) => {
-          const can = canInteract && !discardMode && playsFor('hand', c.id).length > 0
-          const sel = selected?.source === 'hand' && selected.cardId === c.id
-          return (
-            <button
-              key={c.id}
-              type="button"
-              className={`rummy-hand-slot ichi-hand-slot${can || (discardMode && yourTurn) ? ' is-legal-slot' : ''}${sel ? ' is-selected' : ''}`}
-              disabled={!canInteract}
-              onClick={() => onSelectCard('hand', c.id)}
-            >
-              <SkippoCardFace card={c} size="md" legal={can || sel} />
-            </button>
-          )
-        })}
-      </div>
-      <p className="muted tiny rummy-hand-hint">
-        {jumpMode
-          ? 'Jump-In: tap an exact-rank card (no wilds), then the matching builder.'
-          : 'Tap a legal card (hand, stock top, or discard top), then a builder if needed. End with Discard.'}
-      </p>
-
-      <div className="rummy-actions">
-        {!roundOver && !matchOver && yourTurn ? (
-          <>
-            <button
-              type="button"
-              className={`btn ${discardMode ? 'primary' : 'secondary'}`}
-              disabled={!you.hand.length}
-              onClick={() => {
-                setDiscardMode((v) => !v)
-                setSelected(null)
-              }}
-            >
-              {discardMode ? 'Cancel discard' : 'Discard to end turn'}
-            </button>
-            {discardMode ? (
-              <span className="muted tiny">Select a hand card, then a discard pile.</span>
             ) : null}
-          </>
+          </div>
         ) : null}
-      </div>
+
+        <div className="sk-own">
+          <div className="sk-group">
+            <span className="pt-label">Stock · {you.stock.length} left</span>
+            {myStockTop ? (
+              (() => {
+                const can = canInteract && !discarding && playsFor('stock', myStockTop.id).length > 0
+                return (
+                  <SkippoCardFace
+                    card={myStockTop}
+                    legal={can}
+                    selected={sel?.cardId === myStockTop.id}
+                    title={`Your stock top ${cardName(myStockTop)}`}
+                    onClick={can ? () => onSelectCard('stock', myStockTop.id) : undefined}
+                  />
+                )
+              })()
+            ) : (
+              <CardSlot aria="Stock empty" label="0" />
+            )}
+          </div>
+
+          <div className="sk-group">
+            <span className="pt-label">Your discard piles</span>
+            <div className="sk-discards">
+              {you.discards.map((pile, di) => {
+                const idx = di as Index
+                const top = pile[pile.length - 1]
+                const under = pile.slice(0, -1).slice(-3)
+                const canPlay = canInteract && !discarding && top != null && playsFor('discard', top.id, idx).length > 0
+                const onClick = canDiscardSel
+                  ? () => play({ t: 'discard', cardId: selHand!.id, discardIndex: idx })
+                  : canPlay
+                    ? () => onSelectCard('discard', top!.id, idx)
+                    : undefined
+                const aria = top
+                  ? `Discard pile ${di + 1}: ${pile.map(cardName).join(', ')}`
+                  : `Discard pile ${di + 1}, empty`
+                return (
+                  <div key={di} className="sk-stack">
+                    {under.map((c) => (
+                      <span key={c.id} className="sk-under" aria-hidden>
+                        {cardLabel(c)}
+                      </span>
+                    ))}
+                    {top ? (
+                      <SkippoCardFace
+                        card={top}
+                        legal={Boolean(onClick)}
+                        selected={sel?.cardId === top.id}
+                        title={aria}
+                        badge={pile.length > 1 ? `${pile.length}` : undefined}
+                        onClick={onClick}
+                      />
+                    ) : (
+                      <CardSlot aria={aria} label={canDiscardSel ? '+' : di + 1} onClick={onClick} />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          {orderedHand.length ? (
+            <div className="sk-group">
+              <span className="pt-label">Hand</span>
+              <div className="pt-hand">
+                {orderedHand.map((c) => {
+                  const can = canInteract && !discarding && playsFor('hand', c.id).length > 0
+                  const isSel = sel?.source === 'hand' && sel.cardId === c.id
+                  return (
+                    <HandSlot
+                      key={c.id}
+                      aria={cardName(c)}
+                      disabled={!yourTurn && !can}
+                      selected={isSel}
+                      onClick={() => onSelectCard('hand', c.id)}
+                    >
+                      <SkippoCardFace card={c} legal={can || discarding} selected={isSel} />
+                    </HandSlot>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </section>
     </div>
   )
 }
