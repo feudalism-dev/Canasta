@@ -1,3 +1,5 @@
+import '../styles/hitstay.css'
+
 type Props = {
   playerCount: number
   onPlayerCount: (n: number) => void
@@ -16,27 +18,30 @@ export function HitStaySetup({
   const lockFields = Boolean(disabled)
   const lockStart = Boolean(disabled || busy)
   return (
-    <div className="hs-setup" style={{ display: 'grid', gap: '0.6rem', maxWidth: 400 }}>
+    <div className="hs-setup">
+      <h2>Hit, Stay</h2>
+      <p className="hs-setup-lead">
+        Sit down with bots. Reveal one card, bet chips, then hit or stay against the limit.
+      </p>
       <label>
-        Players (you + bots){' '}
+        Players (you + bots)
         <select
           value={playerCount}
           disabled={lockFields}
           onChange={(e) => onPlayerCount(Number(e.target.value))}
         >
-          <option value={2}>2</option>
-          <option value={3}>3</option>
-          <option value={4}>4</option>
-          <option value={5}>5</option>
+          <option value={2}>2 players</option>
+          <option value={3}>3 players</option>
+          <option value={4}>4 players</option>
+          <option value={5}>5 players</option>
         </select>
       </label>
       <button type="button" disabled={lockStart} onClick={onStartSolo}>
-        Start solo vs bots
+        Deal the table
       </button>
-      <p style={{ fontSize: '0.8rem', opacity: 0.75, margin: 0 }}>
-        Ante, roll a 5–12 limit, reveal one card, bet, then hit or stay. Closest to the
-        limit without going over wins the pot. Shortest stack caps every raise. Use{' '}
-        <strong>Quit to Menu</strong> anytime.
+      <p>
+        Closest to the limit without going over wins the pot. The shortest stack caps every
+        raise. Pocket cards stay hidden until showdown.
       </p>
     </div>
   )

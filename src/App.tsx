@@ -2532,8 +2532,7 @@ function AppInner() {
       )
     }
     return wrap(
-      <div style={{ padding: '1rem' }}>
-        <h2>Hit, Stay</h2>
+      <div className="hs-setup-wrap">
         <HitStaySetup
           playerCount={hitstayPlayerCount}
           onPlayerCount={setHitstayPlayerCount}
