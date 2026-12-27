@@ -2570,20 +2570,22 @@ function AppInner() {
       )
     }
     return wrap(
-      <div style={{ padding: '1rem' }}>
-        <h2>Code Master</h2>
-        <CodeMasterSetup
-          playerCount={codemasterPlayerCount}
-          onPlayerCount={setCodemasterPlayerCount}
-          variant={codemasterVariant}
-          onVariant={setCodemasterVariant}
-          house={codemasterHouse}
-          onHouse={setCodemasterHouse}
-          onStartSolo={() => {
-            setFamily('codemaster')
-            void startLocal('codemaster')
-          }}
-        />
+      <div className="cm-setup-wrap">
+        <div className="cm-setup-card">
+          <h2>Code Master</h2>
+          <CodeMasterSetup
+            playerCount={codemasterPlayerCount}
+            onPlayerCount={setCodemasterPlayerCount}
+            variant={codemasterVariant}
+            onVariant={setCodemasterVariant}
+            house={codemasterHouse}
+            onHouse={setCodemasterHouse}
+            onStartSolo={() => {
+              setFamily('codemaster')
+              void startLocal('codemaster')
+            }}
+          />
+        </div>
       </div>,
     )
   }

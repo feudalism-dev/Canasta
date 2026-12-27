@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { breakerScoreForPlayer, breakerScoreLabel } from '../core/codemaster/score'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { breakerMatchScore, breakerScoreForPlayer } from '../core/codemaster/score'
 import type {
   CodeMasterMove,
   CodeMasterState,
@@ -23,13 +23,59 @@ type Props = {
   error?: string | null
 }
 
+/** Shape marks so color pegs stay distinguishable without relying on hue alone. */
+const COLOR_GLYPHS: Record<string, string> = {
+  red: '●',
+  blue: '▲',
+  green: '■',
+  yellow: '◆',
+  purple: '★',
+  orange: '✚',
+  cyan: '▬',
+  pink: '✕',
+}
+
+function isTextVariant(variant: CodeMasterVariant): boolean {
+  return variant === 'cipher' || variant === 'digits'
+}
+
 function pegClass(symbol: CodeMasterSymbol | null | undefined, variant: CodeMasterVariant): string {
   if (!symbol) return 'cm-peg empty'
-  if (variant === 'cipher' || variant === 'digits') {
+  if (isTextVariant(variant)) {
     const kind = /[0-9]/.test(symbol) ? 'digit' : 'letter'
     return `cm-peg sym-${kind}`
   }
   return `cm-peg sym-${symbol}`
+}
+
+function Peg({
+  symbol,
+  variant,
+  hidden,
+}: {
+  symbol: CodeMasterSymbol | null | undefined
+  variant: CodeMasterVariant
+  hidden?: boolean
+}) {
+  const text = isTextVariant(variant)
+  return (
+    <span
+      className={pegClass(symbol, variant)}
+      role={symbol && !hidden ? 'img' : undefined}
+      aria-label={symbol && !hidden ? symbolLabel(symbol, variant) : undefined}
+      aria-hidden={!symbol || hidden ? true : undefined}
+    >
+      {symbol ? (
+        text ? (
+          symbol
+        ) : (
+          <span className="cm-glyph" aria-hidden>
+            {COLOR_GLYPHS[symbol] ?? ''}
+          </span>
+        )
+      ) : null}
+    </span>
+  )
 }
 
 /** Stable scramble so key-peg holes never line up with code slots. */
@@ -67,16 +113,33 @@ function MarkGrid({
   while (cells.length < slots) cells.push('blank')
   const shown = scrambleMarks(cells, seed + exact * 17 + near * 31)
   return (
-    <div
-      className="cm-marks"
-      aria-label={`${exact} black, ${near} white — pin positions do not match code slots`}
-      title={`${exact} black · ${near} white (order unrelated to slots)`}
-    >
-      {shown.map((k, i) => (
-        <span key={i} className={`cm-mark ${k}`} />
-      ))}
+    <div className="cm-feedback" role="img" aria-label={`${exact} black, ${near} white`}>
+      <div
+        className="cm-marks"
+        style={{ '--cm-mark-cols': Math.ceil(slots / 2) } as CSSProperties}
+        aria-hidden
+      >
+        {shown.map((k, i) => (
+          <span key={i} className={`cm-mark ${k}`} />
+        ))}
+      </div>
+      <span className="cm-counts" aria-hidden>
+        <b>{exact}</b> black · <b>{near}</b> white
+      </span>
     </div>
   )
+}
+
+function emptyDraft(slots: number): (CodeMasterSymbol | null)[] {
+  return Array.from({ length: slots }, () => null)
+}
+
+function nextEmpty(draft: (CodeMasterSymbol | null)[], from: number): number {
+  for (let step = 1; step <= draft.length; step++) {
+    const i = (from + step) % draft.length
+    if (!draft[i]) return i
+  }
+  return Math.min(from + 1, draft.length - 1)
 }
 
 export function CodeMasterBoard({
@@ -88,17 +151,13 @@ export function CodeMasterBoard({
   error,
 }: Props) {
   const me = state.players.find((p) => p.id === localPlayerId)
-  const myTurn =
-    state.phase === 'play' &&
-    state.players[state.current]?.id === localPlayerId &&
-    !me?.eliminated
-  const slots = state.config.slots
-  const [draft, setDraft] = useState<(CodeMasterSymbol | null)[]>(() =>
-    Array.from({ length: slots }, () => null),
-  )
-  const [brush, setBrush] = useState<CodeMasterSymbol>(state.config.alphabet[0]!)
+  const current = state.players[state.current]
+  const myTurn = state.phase === 'play' && current?.id === localPlayerId && !me?.eliminated
+  const { slots, variant, alphabet, maxGuesses, house } = state.config
+  const [draft, setDraft] = useState<(CodeMasterSymbol | null)[]>(() => emptyDraft(slots))
+  const [active, setActive] = useState(0)
   const [highScores, setHighScores] = useState<CodeMasterHighScoreEntry[]>(() =>
-    loadCodeMasterHighScores(state.config.variant, state.config.house.allowDuplicates),
+    loadCodeMasterHighScores(variant, house.allowDuplicates),
   )
   const recordedEndRef = useRef<number | null>(null)
 
@@ -108,10 +167,13 @@ export function CodeMasterBoard({
   )
 
   useEffect(() => {
-    setHighScores(
-      loadCodeMasterHighScores(state.config.variant, state.config.house.allowDuplicates),
-    )
-  }, [state.config.variant, state.config.house.allowDuplicates])
+    setHighScores(loadCodeMasterHighScores(variant, house.allowDuplicates))
+  }, [variant, house.allowDuplicates])
+
+  useEffect(() => {
+    setDraft(emptyDraft(slots))
+    setActive(0)
+  }, [state.startedAt, slots])
 
   useEffect(() => {
     if (state.phase !== 'gameEnd') {
@@ -140,202 +202,382 @@ export function CodeMasterBoard({
     return Array.from({ length: slots }, (_, i) => draft[i] ?? null)
   }, [draft, slots])
 
-  const setSlot = (i: number, symbol: CodeMasterSymbol | null) => {
+  const viewer = me ?? state.players[0]!
+  const used = viewer.guesses.length
+  const last = viewer.guesses[used - 1]
+  const canDraft = state.phase === 'play' && Boolean(me) && !me?.eliminated && used < maxGuesses
+  const filled = draftSlots.filter(Boolean).length
+  const ready = myTurn && filled === slots
+
+  const place = (symbol: CodeMasterSymbol) => {
+    if (!house.allowDuplicates && draftSlots.some((d, i) => d === symbol && i !== active)) return
     const next = [...draftSlots]
-    next[i] = symbol
+    next[active] = symbol
     setDraft(next)
+    setActive(nextEmpty(next, active))
+  }
+
+  const clearSlot = (i: number) => {
+    const next = [...draftSlots]
+    next[i] = null
+    setDraft(next)
+    setActive(i)
+  }
+
+  const pickSlot = (i: number) => {
+    if (i === active && draftSlots[i]) clearSlot(i)
+    else setActive(i)
+  }
+
+  const clearAll = () => {
+    setDraft(emptyDraft(slots))
+    setActive(0)
+  }
+
+  const reuseLast = () => {
+    if (!last) return
+    setDraft([...last.code])
+    setActive(0)
   }
 
   const submit = () => {
-    if (!myTurn || !me) return
-    if (draftSlots.some((s) => !s)) return
+    if (!ready) return
     onMove({
       type: 'submitGuess',
       playerId: localPlayerId,
       code: draftSlots as CodeMasterSymbol[],
     })
-    setDraft(Array.from({ length: slots }, () => null))
+    clearAll()
   }
 
-  const viewer = me ?? state.players[0]!
-  const emptyRows = Math.max(0, state.config.maxGuesses - viewer.guesses.length)
+  useEffect(() => {
+    if (!canDraft) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, select, textarea, [contenteditable="true"]')) return
+      if (isTextVariant(variant)) {
+        const key = e.key.toUpperCase()
+        if (alphabet.includes(key)) {
+          e.preventDefault()
+          place(key)
+          return
+        }
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault()
+        if (draftSlots[active]) clearSlot(active)
+        else if (active > 0) clearSlot(active - 1)
+        return
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        setActive((i) => (i + (e.key === 'ArrowRight' ? 1 : slots - 1)) % slots)
+        return
+      }
+      if (e.key === 'Enter' && !target?.closest('button')) {
+        e.preventDefault()
+        submit()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const over = state.phase === 'gameEnd'
+  const winner = state.players.find((p) => p.id === state.winnerId)
+  const won = state.winnerId === localPlayerId
+  const stake = breakerMatchScore({
+    cracked: true,
+    guessesUsed: used + 1,
+    maxGuesses,
+    variant,
+    allowDuplicates: house.allowDuplicates,
+  }).points
+
+  const status = over
+    ? 'Match finished'
+    : myTurn
+      ? `Your turn · guess ${used + 1} of ${maxGuesses}`
+      : `${current?.name ?? 'Another player'} is guessing…`
 
   return (
-    <div className="cm-root">
-      <div className="cm-header">
-        <h2>Code Master · {codeMasterVariantLabel(state.config.variant)}</h2>
-        <div className="cm-msg">{error || state.lastMessage}</div>
+    <div className={`cm-root cm-${variant}`}>
+      <header className="cm-header">
+        <div className="cm-brand">
+          <h2>Code Master</h2>
+          <span>
+            {codeMasterVariantLabel(variant)} · {slots} slots · {maxGuesses} guesses
+            {house.allowDuplicates ? '' : ' · no duplicates'}
+          </span>
+        </div>
+        <p className={`cm-msg${error ? ' is-error' : ''}`} role="status">
+          {error || status}
+        </p>
         {onLeave ? (
           <button type="button" className="cm-quit" onClick={onLeave}>
             Quit to Menu
           </button>
         ) : null}
-      </div>
+      </header>
 
       <div className="cm-layout">
-        <div className="cm-board">
-          <div className="cm-legend" aria-label="Peg legend">
-            <span className="cm-legend-item">
-              <span className="cm-mark exact" /> Black = that many right symbol + right slot
-            </span>
-            <span className="cm-legend-item">
-              <span className="cm-mark near" /> White = that many right symbol, wrong slot
-            </span>
-            <span className="cm-legend-item">Pin positions do not match code slots</span>
-            {!state.config.house.allowDuplicates ? (
-              <span className="cm-legend-item">House: no duplicate symbols</span>
-            ) : null}
-          </div>
-          <div className="cm-rows">
-            {viewer.guesses.map((g, gi) => (
-              <div className="cm-row" key={`g-${gi}`}>
-                <span className="cm-row-num">{gi + 1}</span>
-                <div className="cm-pegs">
-                  {g.code.map((s, i) => (
-                    <span
-                      key={i}
-                      className={pegClass(s, state.config.variant)}
-                      title={symbolLabel(s, state.config.variant)}
-                    >
-                      {state.config.variant === 'cipher' || state.config.variant === 'digits'
-                        ? s
-                        : ''}
+        <section
+          className="cm-board"
+          aria-label="Your guess board"
+          style={{ '--cm-rows': maxGuesses, '--cm-slots': slots } as CSSProperties}
+        >
+          <div className={`cm-secret${over ? ' is-open' : ''}`}>
+            <span aria-hidden />
+            <div className="cm-pegs">
+              {over
+                ? state.secret.map((s, i) => <Peg key={i} symbol={s} variant={variant} />)
+                : Array.from({ length: slots }, (_, i) => (
+                    <span key={i} className="cm-peg is-covered" aria-hidden>
+                      ?
                     </span>
                   ))}
-                </div>
-                <MarkGrid exact={g.exact} near={g.near} slots={slots} seed={gi + 1} />
-              </div>
-            ))}
-            {Array.from({ length: emptyRows }, (_, i) => (
-              <div className="cm-row" key={`e-${i}`}>
-                <span className="cm-row-num">{viewer.guesses.length + i + 1}</span>
-                <div className="cm-pegs">
-                  {Array.from({ length: slots }, (_, si) => (
-                    <span key={si} className="cm-peg empty" />
-                  ))}
-                </div>
-                <MarkGrid exact={0} near={0} slots={slots} />
-              </div>
-            ))}
+            </div>
+            <span className="cm-label">{over ? 'Secret code' : 'Hidden code'}</span>
           </div>
 
-          {state.phase === 'play' && myTurn ? (
+          <ol className="cm-rows">
+            {Array.from({ length: maxGuesses }, (_, gi) => {
+              const g = viewer.guesses[gi]
+              const isNext = canDraft && gi === used
+              return (
+                <li
+                  key={gi}
+                  className={[
+                    'cm-row',
+                    g ? 'is-done' : 'is-empty',
+                    isNext ? 'is-next' : '',
+                    g && gi === used - 1 ? 'is-latest' : '',
+                    g?.exact === slots ? 'is-crack' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  <span className="cm-row-num">{gi + 1}</span>
+                  <div className="cm-pegs">
+                    {Array.from({ length: slots }, (_, i) => (
+                      <Peg
+                        key={i}
+                        symbol={g ? g.code[i] : isNext ? draftSlots[i] : null}
+                        variant={variant}
+                      />
+                    ))}
+                  </div>
+                  {g ? (
+                    <MarkGrid exact={g.exact} near={g.near} slots={slots} seed={gi + 1} />
+                  ) : (
+                    <span className="cm-row-note">{isNext ? 'Next guess' : ''}</span>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+
+        <section className="cm-console" aria-label={over ? 'Match result' : 'Build your guess'}>
+          {over ? (
+            <div className={`cm-result${won ? ' is-win' : ''}`}>
+              <span className="cm-label">Match over</span>
+              <h3>{won ? 'Code cracked!' : winner ? `${winner.name} won` : 'Out of guesses'}</h3>
+              <p className="cm-result-copy">
+                {won
+                  ? `You solved it on guess ${used} of ${maxGuesses}.`
+                  : winner
+                    ? `${winner.name} solved it in ${winner.guesses.length} guess${winner.guesses.length === 1 ? '' : 'es'}.`
+                    : 'The secret code is revealed at the top of the board.'}
+              </p>
+              {won && myScore.points > 0 ? (
+                <div className="cm-score">
+                  <strong>{myScore.points.toLocaleString()}</strong>
+                  <span>
+                    points · {myScore.leftoverRows} × {myScore.basePerRow}
+                    {myScore.noDupBonus > 0 ? ` + ${myScore.noDupBonus} no-duplicate bonus` : ''}
+                  </span>
+                </div>
+              ) : (
+                <p className="cm-hint">No score this match. Crack the code to post one.</p>
+              )}
+              <div className="cm-actions">
+                {onNewMatch ? (
+                  <button type="button" className="primary" onClick={onNewMatch}>
+                    New match
+                  </button>
+                ) : null}
+                {onLeave ? (
+                  <button type="button" onClick={onLeave}>
+                    Quit to Menu
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : canDraft ? (
             <div className="cm-draft">
-              <div className="cm-draft-label">Your guess</div>
-              <div className="cm-pegs cm-draft-slots">
+              <div className="cm-console-head">
+                <h3>Guess {used + 1}</h3>
+                <span className="cm-stake">
+                  Worth <b>{stake.toLocaleString()}</b> if cracked
+                </span>
+              </div>
+
+              {last ? (
+                <p className="cm-last">
+                  Last guess: <b>{last.exact}</b> black, <b>{last.near}</b> white
+                </p>
+              ) : (
+                <p className="cm-last">Pick a symbol for each slot, then submit.</p>
+              )}
+
+              <div className="cm-pegs cm-big cm-draft-slots">
                 {draftSlots.map((s, i) => (
                   <button
                     key={i}
                     type="button"
-                    onClick={() => setSlot(i, brush)}
+                    className={i === active ? 'is-active' : ''}
+                    aria-pressed={i === active}
+                    aria-label={`Slot ${i + 1}: ${s ? symbolLabel(s, variant) : 'empty'}${
+                      i === active && s ? '. Tap again to clear' : ''
+                    }`}
+                    onClick={() => pickSlot(i)}
                     onContextMenu={(e) => {
                       e.preventDefault()
-                      setSlot(i, null)
+                      clearSlot(i)
                     }}
-                    title="Click to place · right-click to clear"
                   >
-                    <span className={pegClass(s, state.config.variant)}>
-                      {s &&
-                      (state.config.variant === 'cipher' || state.config.variant === 'digits')
-                        ? s
-                        : ''}
-                    </span>
+                    <Peg symbol={s} variant={variant} hidden />
                   </button>
                 ))}
               </div>
-              <div className="cm-palette" role="listbox" aria-label="Symbols">
-                {state.config.alphabet.map((sym) => (
-                  <button
-                    key={sym}
-                    type="button"
-                    className={brush === sym ? 'is-on' : ''}
-                    onClick={() => setBrush(sym)}
-                    title={symbolLabel(sym, state.config.variant)}
-                  >
-                    <span className={pegClass(sym, state.config.variant)}>
-                      {state.config.variant === 'cipher' || state.config.variant === 'digits'
-                        ? sym
-                        : ''}
-                    </span>
-                  </button>
-                ))}
+              <p className="cm-hint">
+                Slot {active + 1} selected.{' '}
+                {draftSlots[active] ? 'Tap it again to clear it.' : 'Choose a symbol below.'}
+              </p>
+
+              <div
+                className={`cm-palette${isTextVariant(variant) ? ' is-text' : ''}`}
+                role="group"
+                aria-label="Symbols"
+              >
+                {alphabet.map((sym) => {
+                  const taken =
+                    !house.allowDuplicates && draftSlots.some((d, i) => d === sym && i !== active)
+                  return (
+                    <button
+                      key={sym}
+                      type="button"
+                      disabled={taken}
+                      aria-label={`Place ${symbolLabel(sym, variant)} in slot ${active + 1}`}
+                      onClick={() => place(sym)}
+                    >
+                      <Peg symbol={sym} variant={variant} hidden />
+                    </button>
+                  )
+                })}
               </div>
+
               <div className="cm-actions">
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={draftSlots.some((s) => !s)}
-                  onClick={submit}
-                >
-                  Submit guess
+                <button type="button" className="primary" disabled={!ready} onClick={submit}>
+                  {myTurn ? 'Submit guess' : 'Wait for your turn'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDraft(Array.from({ length: slots }, () => null))}
-                >
+                <button type="button" disabled={!last} onClick={reuseLast}>
+                  Reuse last
+                </button>
+                <button type="button" disabled={filled === 0} onClick={clearAll}>
                   Clear
                 </button>
               </div>
+              <p className="cm-hint">
+                {filled < slots
+                    ? `${slots - filled} slot${slots - filled === 1 ? '' : 's'} left to fill.`
+                    : 'Ready to submit.'}
+              </p>
             </div>
-          ) : null}
+          ) : (
+            <div className="cm-result">
+              <h3>No guesses left</h3>
+              <p className="cm-result-copy">The other players are finishing their boards.</p>
+            </div>
+          )}
 
-          {state.phase === 'gameEnd' ? (
-            <div className="cm-secret">
-              <div className="cm-draft-label">Secret</div>
-              <div className="cm-pegs">
-                {state.secret.map((s, i) => (
-                  <span key={i} className={pegClass(s, state.config.variant)}>
-                    {state.config.variant === 'cipher' || state.config.variant === 'digits'
-                      ? s
-                      : ''}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
+          <div className="cm-legend" aria-label="Key peg legend">
+            <span className="cm-legend-item">
+              <span className="cm-mark exact" aria-hidden />
+              <span>
+                <b>Black</b> right symbol, right slot
+              </span>
+            </span>
+            <span className="cm-legend-item">
+              <span className="cm-mark near" aria-hidden />
+              <span>
+                <b>White</b> right symbol, wrong slot
+              </span>
+            </span>
+            <span className="cm-legend-note">Key pegs are counts. Their order does not match the slots.</span>
+          </div>
+        </section>
 
         <aside className="cm-side">
-          <h3>Players</h3>
+          <h3 className="cm-label">{state.players.length > 1 ? 'Race' : 'Player'}</h3>
           <ul className="cm-scores">
-            {state.players.map((p, idx) => (
-              <li
-                key={p.id}
-                className={[
-                  idx === state.current && state.phase === 'play' ? 'is-turn' : '',
-                  p.eliminated ? 'is-out' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                <strong>
-                  {p.name}
-                  {p.id === localPlayerId ? ' (you)' : ''}
-                  {p.id === state.winnerId ? ' ★' : ''}
-                </strong>
-                <span>
-                  {p.guesses.length}/{state.config.maxGuesses} guesses
-                  {p.eliminated ? ' · out' : ''}
-                  {state.phase === 'gameEnd' && p.id === localPlayerId
-                    ? ` · ${breakerScoreLabel(myScore)}`
-                    : ''}
-                </span>
-              </li>
-            ))}
+            {state.players.map((p, idx) => {
+              const best = p.guesses.reduce((m, g) => Math.max(m, g.exact), 0)
+              const turn = idx === state.current && state.phase === 'play'
+              return (
+                <li
+                  key={p.id}
+                  className={[
+                    turn ? 'is-turn' : '',
+                    p.eliminated ? 'is-out' : '',
+                    p.id === state.winnerId ? 'is-winner' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  <div className="cm-player-top">
+                    <strong>
+                      {p.name}
+                      {p.id === localPlayerId && p.name !== 'You' ? ' (you)' : ''}
+                    </strong>
+                    {p.id === state.winnerId ? (
+                      <span className="cm-tag">Winner</span>
+                    ) : p.eliminated ? (
+                      <span className="cm-tag">Out</span>
+                    ) : turn ? (
+                      <span className="cm-tag">Turn</span>
+                    ) : null}
+                  </div>
+                  <div className="cm-meter" aria-hidden>
+                    <i style={{ width: `${(p.guesses.length / maxGuesses) * 100}%` }} />
+                  </div>
+                  <span>
+                    {p.guesses.length}/{maxGuesses} guesses
+                    {p.guesses.length > 0 ? ` · best ${best} black` : ''}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
 
           <div className="cm-hi">
-            <h3>High scores</h3>
+            <h3 className="cm-label">High scores</h3>
             <p className="cm-hi-note">
-              {codeMasterVariantLabel(state.config.variant)}
-              {state.config.house.allowDuplicates ? '' : ' · no dups'} — top cracks
+              {codeMasterVariantLabel(variant)}
+              {house.allowDuplicates ? '' : ' · no duplicates'}
             </p>
             {highScores.length === 0 ? (
               <p className="cm-hi-empty">Crack a code to post a score.</p>
             ) : (
               <ol className="cm-hi-list">
                 {highScores.map((e, i) => (
-                  <li key={`${e.at}-${e.score}-${i}`}>
+                  <li
+                    key={`${e.at}-${e.score}-${i}`}
+                    className={over && e.matchId === state.startedAt ? 'is-new' : ''}
+                  >
+                    <span className="cm-hi-rank">{i + 1}</span>
                     <span className="cm-hi-name">{e.name}</span>
                     <span className="cm-hi-pts">{e.score.toLocaleString()}</span>
                     <span className="cm-hi-meta">
@@ -346,26 +588,6 @@ export function CodeMasterBoard({
               </ol>
             )}
           </div>
-
-          {state.phase === 'gameEnd' ? (
-            <div className="cm-end-actions">
-              {state.winnerId === localPlayerId && myScore.points > 0 ? (
-                <p className="cm-hi-match">Match score: {myScore.points.toLocaleString()}</p>
-              ) : (
-                <p className="cm-hi-match">No score this match — crack it to post.</p>
-              )}
-              {onNewMatch ? (
-                <button type="button" className="primary" onClick={onNewMatch}>
-                  New match
-                </button>
-              ) : null}
-              {onLeave ? (
-                <button type="button" className="cm-quit" onClick={onLeave}>
-                  Quit to Menu
-                </button>
-              ) : null}
-            </div>
-          ) : null}
         </aside>
       </div>
     </div>
