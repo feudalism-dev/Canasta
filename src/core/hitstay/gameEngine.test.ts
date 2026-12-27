@@ -6,6 +6,7 @@ import {
   applyBet,
   applyReveal,
   applyTurn,
+  botBet,
   buildDeck,
   createLobby,
   evaluateShowdown,
@@ -149,6 +150,83 @@ describe('choose reveal then betting', () => {
     expect(b.ok).toBe(true)
     if (!b.ok) return
     expect(b.state.phase).toBe('BETTING_1')
+  })
+})
+
+function tableOf(count: number, firstSeat: number): EngineState {
+  const filled = fillBots(createLobby('r1', 'u0', 'Alice'), count)
+  if (!filled.ok) throw new Error(filled.error)
+  const started = startMatch(filled.state, mulberry32(4), 0)
+  if (!started.ok) throw new Error(started.error)
+  const adv = advanceTimedPhase(started.state, mulberry32(4), 2000)
+  if (!adv.ok) throw new Error(adv.error)
+  adv.state.firstPlayerSeat = firstSeat
+  return revealAll(adv.state)
+}
+
+function actorOf(s: EngineState) {
+  return s.players.find((p) => p.seatIndex === s.activeSeat)!
+}
+
+describe('betting sequence', () => {
+  it('starts betting and hit/stay at the first player seat', () => {
+    const s = tableOf(4, 2)
+    expect(s.activeSeat).toBe(2)
+    const hit = checkAround(s)
+    expect(hit.phase).toBe('HIT_STAY')
+    expect(hit.activeSeat).toBe(2)
+  })
+
+  it('forbids checking after a raise and reopens action for earlier checkers', () => {
+    let s = tableOf(3, 0)
+    const checked = applyBet(s, actorOf(s).uuid, 'CHECK', undefined, 10)
+    if (!checked.ok) throw new Error(checked.error)
+    s = checked.state
+    const raised = applyBet(s, actorOf(s).uuid, 'RAISE', 3, 11)
+    if (!raised.ok) throw new Error(raised.error)
+    s = raised.state
+    expect(s.activeSeat).toBe(2)
+    expect(applyBet(s, actorOf(s).uuid, 'CHECK', undefined, 12).ok).toBe(false)
+    const called = applyBet(s, actorOf(s).uuid, 'CALL', undefined, 13)
+    if (!called.ok) throw new Error(called.error)
+    s = called.state
+    expect(s.activeSeat).toBe(0)
+    expect(applyBet(s, actorOf(s).uuid, 'CHECK', undefined, 14).ok).toBe(false)
+  })
+
+  it('rejects a raise once betting is at the cap', () => {
+    let s = tableOf(3, 0)
+    const raised = applyBet(s, actorOf(s).uuid, 'RAISE', s.shortestStackCap, 10)
+    if (!raised.ok) throw new Error(raised.error)
+    s = raised.state
+    expect(applyBet(s, actorOf(s).uuid, 'RAISE', s.shortestStackCap, 11).ok).toBe(false)
+  })
+
+  it('skips a player who is already at the cap', () => {
+    const s = tableOf(3, 0)
+    const [a, b, c] = s.players
+    a!.currentBet = 1
+    b!.chips = 5
+    b!.currentBet = 4
+    c!.chips = 3
+    c!.currentBet = 1
+    s.tableHighBet = 4
+    s.activeSeat = 0
+    const called = applyBet(s, a!.uuid, 'CALL', undefined, 10)
+    if (!called.ok) throw new Error(called.error)
+    expect(called.state.activeSeat).toBe(2)
+  })
+
+  it('lets a strong bot lead a bet and answer a raise with call', () => {
+    const s = tableOf(2, 0)
+    const bot = actorOf(s)
+    s.targetLimit = 8
+    bot.hand = [{ id: 'x', value: 7, isPublic: false }]
+    const lead = botBet(s, bot, () => 0)
+    expect(lead.type).toBe('RAISE')
+    expect(applyBet(s, bot.uuid, lead.type, lead.raiseTo, 10).ok).toBe(true)
+    s.tableHighBet = 3
+    expect(botBet(s, bot, () => 0.9).type).toBe('CALL')
   })
 })
 

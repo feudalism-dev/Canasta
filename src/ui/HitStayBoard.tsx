@@ -187,7 +187,9 @@ function SeatPod({
         {player.currentBet > 0 ? (
           <span className="hs-wager">
             <ChipStack amount={player.currentBet} tone="ivory" />
-            <b>Bet {player.currentBet}</b>
+            <b>
+              {player.currentBet <= view.currentAnte ? 'Ante' : 'Bet'} {player.currentBet}
+            </b>
           </span>
         ) : null}
       </div>
@@ -231,11 +233,13 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
   const betting = view.phase === 'BETTING_1' || view.phase === 'BETTING_2'
   const canCheck = me.currentBet >= view.tableHighBet
   const callNeed = Math.max(0, Math.min(view.tableHighBet, view.shortestStackCap) - me.currentBet)
-  const raiseMin = Math.min(view.shortestStackCap, view.tableHighBet + 1)
+  const canRaise = view.tableHighBet < view.shortestStackCap
+  const raiseMin = view.tableHighBet + 1
   const halfPot = Math.min(
     view.shortestStackCap,
-    me.currentBet + Math.max(1, Math.ceil(view.pot / 2)),
+    view.tableHighBet + Math.max(1, Math.ceil((view.pot + callNeed) / 2)),
   )
+  const raiseVerb = canCheck ? 'Bet to' : 'Raise to'
   const showdown = isShowdownPhase(view.phase)
   const pocket = splitHand(me.hand, false).pocket
   const revealing = view.phase === 'CHOOSE_REVEAL' && !me.hasRevealedInitial
@@ -405,27 +409,30 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
               >
                 {canCheck ? 'Check' : `Call ${callNeed}`}
               </button>
-              <button
-                type="button"
-                disabled={raiseMin > view.shortestStackCap || raiseMin <= me.currentBet}
-                onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: raiseMin })}
-              >
-                Raise to {raiseMin}
-              </button>
-              <button
-                type="button"
-                disabled={halfPot <= view.tableHighBet}
-                onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: halfPot })}
-              >
-                Half pot · {halfPot}
-              </button>
-              <button
-                type="button"
-                disabled={view.shortestStackCap <= view.tableHighBet}
-                onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: view.shortestStackCap })}
-              >
-                Max · {view.shortestStackCap}
-              </button>
+              {canRaise ? (
+                <button
+                  type="button"
+                  onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: raiseMin })}
+                >
+                  {raiseVerb} {raiseMin}
+                </button>
+              ) : null}
+              {canRaise && halfPot > raiseMin && halfPot < view.shortestStackCap ? (
+                <button
+                  type="button"
+                  onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: halfPot })}
+                >
+                  Half pot · {halfPot}
+                </button>
+              ) : null}
+              {canRaise && view.shortestStackCap > raiseMin ? (
+                <button
+                  type="button"
+                  onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: view.shortestStackCap })}
+                >
+                  Max · {view.shortestStackCap}
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -485,7 +492,11 @@ function phaseHint(
   if (view.phase === 'CHOOSE_REVEAL') return 'Choose one pocket card to show the table.'
   if (view.phase === 'BETTING_1' || view.phase === 'BETTING_2') {
     if (!myTurn) return 'Waiting on the next bet.'
-    return canCheck ? 'Your bet — check or raise.' : `Your bet — ${callNeed} to call.`
+    const capped = view.tableHighBet >= view.shortestStackCap
+    if (canCheck) return 'No bet to match — check or bet.'
+    return capped
+      ? `Facing a bet of ${view.tableHighBet} — call ${callNeed} or fold.`
+      : `Facing a bet of ${view.tableHighBet} — call ${callNeed}, raise, or fold.`
   }
   if (view.phase === 'HIT_STAY') return myTurn ? 'Hit for one table card, or stay.' : 'Waiting on hit or stay.'
   if (view.phase === 'SHOWDOWN') return 'Showdown — closest to the limit without going over.'

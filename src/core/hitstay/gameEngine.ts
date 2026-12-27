@@ -301,26 +301,8 @@ function startBetting(state: EngineState, phase: 'BETTING_1' | 'BETTING_2', now:
   state.phase = phase
   for (const p of state.players) p.actedThisBettingRound = false
   refreshCap(state)
-  const first = nextMatchingSeat(
-    state,
-    clockwiseFrom(state.firstPlayerSeat, -1),
-    (p) => !p.eliminated && !p.folded,
-    true,
-  )
   // Skip seats that are already all-in / capped — they cannot act.
-  let seat = first
-  let guard = 0
-  while (seat != null && guard < MAX_SEATS) {
-    const p = playerAt(state, seat)!
-    if (!isAllInOrCapped(p, state.shortestStackCap) || p.currentBet < state.tableHighBet) {
-      if (p.chips > 0 && !(isAllInOrCapped(p, state.shortestStackCap) && p.currentBet >= Math.min(state.tableHighBet, state.shortestStackCap))) {
-        break
-      }
-    }
-    p.actedThisBettingRound = true
-    seat = nextMatchingSeat(state, seat, (q) => !q.eliminated && !q.folded)
-    guard += 1
-  }
+  const seat = nextMatchingSeat(state, state.firstPlayerSeat, (p) => needsBetAction(state, p), true)
   if (seat == null || bettingRoundComplete(state)) {
     finishBetting(state, now)
     return
@@ -377,7 +359,7 @@ function enterHitStay(state: EngineState, now: number): void {
   }
   const first = nextMatchingSeat(
     state,
-    clockwiseFrom(state.firstPlayerSeat, -1),
+    state.firstPlayerSeat,
     (p) => !p.eliminated && !p.folded && !p.stayed,
     true,
   )
@@ -625,7 +607,10 @@ export function applyBet(
   } else if (type === 'RAISE') {
     const minRaise = next.tableHighBet + 1
     const target = raiseTo == null ? minRaise : Math.floor(raiseTo)
-    if (target < minRaise && target < cap) {
+    if (minRaise > cap) {
+      return { ok: false, error: `Betting is already at the cap of ${cap}.` }
+    }
+    if (target < minRaise) {
       return { ok: false, error: `Raise to at least ${minRaise}.` }
     }
     if (target > cap) {
@@ -660,9 +645,8 @@ export function applyBet(
 
 function needsBetAction(state: EngineState, p: PlayerState): boolean {
   if (p.eliminated || p.folded) return false
-  if (!p.actedThisBettingRound && p.chips > 0) return true
-  if (p.currentBet < state.tableHighBet && !isAllInOrCapped(p, state.shortestStackCap)) return true
-  return false
+  if (isAllInOrCapped(p, state.shortestStackCap)) return false
+  return !p.actedThisBettingRound || p.currentBet < state.tableHighBet
 }
 
 function afterBetAction(state: EngineState, fromSeat: number, now: number): void {
@@ -801,11 +785,38 @@ export function botRevealCardId(p: PlayerState): string | null {
   return sorted[0]?.id ?? hidden[0]!.id
 }
 
-export function botBet(state: EngineState, p: PlayerState): { type: BetType; raiseTo?: number } {
-  const sum = handSum(p.hand)
-  const over = sum > state.targetLimit
-  if (over && p.currentBet < state.tableHighBet) return { type: 'FOLD' }
-  if (p.currentBet < state.tableHighBet) return { type: 'CALL' }
+export function botBet(
+  state: EngineState,
+  p: PlayerState,
+  rng: Rng = defaultRng,
+): { type: BetType; raiseTo?: number } {
+  const gap = state.targetLimit - handSum(p.hand)
+  const late = state.phase === 'BETTING_2'
+  const cap = state.shortestStackCap
+  const owed = Math.max(0, Math.min(state.tableHighBet, cap) - p.currentBet)
+  const over = gap < 0
+  const strong = !over && gap <= (late ? 1 : 3)
+  const medium = !over && !strong && gap <= (late ? 3 : 5)
+  const roll = rng()
+
+  // Keep bot raises modest so one round rarely drains the table.
+  const ceiling = Math.min(cap, state.currentAnte + (late ? 10 : 6))
+  const canRaise = state.tableHighBet < ceiling
+  const raise = (size: number) => ({
+    type: 'RAISE' as const,
+    raiseTo: Math.min(ceiling, state.tableHighBet + Math.max(1, size)),
+  })
+  const size = Math.max(1, Math.round(state.pot * (strong ? 0.4 : 0.25)))
+
+  if (owed > 0) {
+    if (over && (late || gap < -2 || owed > 2)) return { type: 'FOLD' }
+    if (!strong && !medium && owed > (late ? 2 : 4)) return { type: 'FOLD' }
+    if (canRaise && strong && roll < 0.2) return raise(size)
+    return { type: 'CALL' }
+  }
+
+  const chance = strong ? 0.6 : medium ? 0.3 : over ? 0 : 0.1
+  if (canRaise && roll < chance) return raise(size)
   return { type: 'CHECK' }
 }
 
