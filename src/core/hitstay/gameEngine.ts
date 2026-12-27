@@ -241,7 +241,7 @@ export function fillBots(state: EngineState, count: number): EngineResult {
   return { ok: true, state: cur, toasts: [] }
 }
 
-/** Build a lobby whose players keep their physical table seats (0–3). */
+/** Build a lobby whose players keep their physical table seats (0–3); seat 4 is bot-only. */
 export function createSeatedLobby(
   roomId: string,
   hostUuid: string,
@@ -249,7 +249,7 @@ export function createSeatedLobby(
 ): EngineState {
   const lobby = createLobby(roomId, hostUuid, '')
   lobby.players = seats
-    .filter((s) => s.seatIndex >= 0 && s.seatIndex < TABLE_SEATS)
+    .filter((s) => (s.seatIndex >= 0 && s.seatIndex < TABLE_SEATS) || (s.seatIndex === EXTRA_BOT_SEAT && s.isBot))
     .sort((a, b) => a.seatIndex - b.seatIndex)
     .map((s) => emptyPlayer(s.seatIndex, s.uuid, s.displayName || `Seat ${s.seatIndex + 1}`, s.isBot))
   return lobby

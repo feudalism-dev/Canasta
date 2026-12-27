@@ -697,6 +697,41 @@
   cursor: pointer;
 }
 
+.hs-bots {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.92rem;
+}
+
+.hs-bots-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+
+.hs-setup .hs-bots-row button {
+  min-width: 0;
+  padding: 0;
+  background: #10261c;
+  color: #f7f1e4;
+  border: 1px solid rgba(232, 184, 74, 0.38);
+}
+
+.hs-setup .hs-bots-row button[aria-pressed='true'] {
+  background: linear-gradient(180deg, #f0c75a, #c9922a);
+  color: #1c1408;
+  border-color: #f6e2a8;
+}
+
+.hs-setup .hs-bots-row button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.hs-setup .hs-bots-row button[aria-pressed='true']:disabled {
+  opacity: 0.85;
+}
+
 .hs-setup p {
   margin: 0;
   color: #e4d7c0;

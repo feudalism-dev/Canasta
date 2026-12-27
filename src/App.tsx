@@ -266,6 +266,7 @@ function AppInner() {
   const [codemasterError, setCodemasterError] = useState<string | null>(null)
   const [hitstayPlayerCount, setHitstayPlayerCount] = useState(2)
   const [hitstayExtraBot, setHitstayExtraBot] = useState(false)
+  const [hitstayBots, setHitstayBots] = useState(0)
   const [hitstayPlay, setHitstayPlay] = useState(urlPlayHitStay)
   const [hitstayLocal, setHitstayLocal] = useState<HitStayLocalSession | null>(null)
   const [hitstayPeer, setHitstayPeer] = useState<HitStayPeerSession | null>(null)
@@ -686,8 +687,7 @@ function AppInner() {
 
   useEffect(() => {
     if (!hitstayPeer || hitstayPeer.isHost || hitstayPeer.seats.length === 0) return
-    setHitstayPlayerCount(hitstayPeer.playerCount)
-    setHitstayExtraBot(hitstayPeer.extraBot)
+    setHitstayBots(hitstayPeer.botCount)
   }, [hitstayPeer, tick])
 
   useEffect(() => {
@@ -1744,14 +1744,13 @@ function AppInner() {
         codemasterHouse={codemasterHouse}
         onCodemasterHouse={setCodemasterHouse}
         hitstayPlayerCount={hitstayPlayerCount}
-        onHitstayPlayerCount={(n) => {
-          setHitstayPlayerCount(n)
-          hitstayPeer?.setPlayerCount(n)
-        }}
+        onHitstayPlayerCount={setHitstayPlayerCount}
         hitstayExtraBot={hitstayExtraBot}
-        onHitstayExtraBot={(on) => {
-          setHitstayExtraBot(on)
-          hitstayPeer?.setExtraBot(on)
+        onHitstayExtraBot={setHitstayExtraBot}
+        hitstayBots={hitstayBots}
+        onHitstayBots={(n) => {
+          setHitstayBots(n)
+          hitstayPeer?.setBotCount(n)
         }}
         onCreatedMp={async (roomCode, st) => {
           peer?.destroy()
@@ -1771,8 +1770,7 @@ function AppInner() {
               roomCode,
               avatarUid: slBoot.uid,
               seat: slBoot.seat,
-              playerCount: hitstayPlayerCount,
-              extraBot: hitstayExtraBot,
+              botCount: hitstayBots,
             })
             setHitstayPeer(session)
             setPeer(null)

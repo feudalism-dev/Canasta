@@ -50,7 +50,7 @@ function pair() {
     roomCode: 'ABCD',
     avatarUid: 'AAA',
     seat: 1,
-    playerCount: 2,
+    botCount: 0,
   })
   const atHost = new FakeConn('guest')
   const atGuest = new FakeConn('host')
@@ -66,24 +66,29 @@ function pair() {
 }
 
 describe('hitStayMpRoster', () => {
-  it('keeps physical seats and fills bots up to the chosen count', () => {
-    const r = hitStayMpRoster(
-      [
-        { seat: 1, name: 'A', uid: 'a', joined: true },
-        { seat: 3, name: 'B', uid: 'b', joined: true },
-      ],
-      3,
-    )
-    expect(r.map((s) => [s.seatIndex, s.isBot])).toEqual([
+  const pairOf = [
+    { seat: 1, name: 'A', uid: 'a', joined: true },
+    { seat: 3, name: 'B', uid: 'b', joined: true },
+  ]
+
+  it('keeps physical seats and adds the chosen bots', () => {
+    expect(hitStayMpRoster(pairOf, 0)).toHaveLength(2)
+    expect(hitStayMpRoster(pairOf, 1).map((s) => [s.seatIndex, s.isBot])).toEqual([
       [0, true],
       [1, false],
       [3, false],
     ])
+    const full = hitStayMpRoster(pairOf, 3)
+    expect(full).toHaveLength(5)
+    expect(full[4]).toMatchObject({ seatIndex: 4, isBot: true })
   })
 
-  it('never drops seated humans', () => {
-    const humans = [0, 1, 2].map((seat) => ({ seat, name: `P${seat}`, uid: `u${seat}` }))
-    expect(hitStayMpRoster(humans, 2)).toHaveLength(3)
+  it('caps the table at five players', () => {
+    const humans = [0, 1, 2, 3].map((seat) => ({ seat, name: `P${seat}`, uid: `u${seat}` }))
+    const r = hitStayMpRoster(humans, 3)
+    expect(r).toHaveLength(5)
+    expect(r.filter((s) => s.isBot)).toHaveLength(1)
+    expect(hitStayMpRoster(pairOf, 9)).toHaveLength(5)
   })
 })
 
@@ -94,10 +99,8 @@ describe('hitstay peer session', () => {
   it('syncs lobby settings and plays a match with hidden pocket cards', () => {
     const { host, guest } = pair()
     expect(guest.seats).toHaveLength(2)
-    host.setPlayerCount(3)
-    host.setExtraBot(true)
-    expect(guest.playerCount).toBe(3)
-    expect(guest.extraBot).toBe(true)
+    host.setBotCount(3)
+    expect(guest.botCount).toBe(3)
     guest.setReady(true)
     expect(host.seats.find((s) => !s.isHost)?.ready).toBe(true)
 
@@ -105,7 +108,7 @@ describe('hitstay peer session', () => {
       { seat: 1, name: 'Ann', uid: 'aaa', joined: true },
       { seat: 3, name: 'Bob', uid: 'bbb', joined: true },
     ])
-    expect(guest.state?.players.map((p) => p.seatIndex)).toEqual([0, 1, 3, 4])
+    expect(guest.state?.players.map((p) => p.seatIndex)).toEqual([0, 1, 2, 3, 4])
     expect(guest.state?.youSeat).toBe(3)
     expect(host.state?.youSeat).toBe(1)
     const hostOnGuest = guest.state!.players.find((p) => p.seatIndex === 1)!

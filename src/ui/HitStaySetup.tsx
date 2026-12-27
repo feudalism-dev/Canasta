@@ -1,3 +1,5 @@
+import { clampHitStayMpBots, MAX_MP_BOTS, maxHitStayMpBots } from '../core/hitstay/roster'
+import { MAX_SEATS } from '../core/hitstay/types'
 import '../styles/hitstay.css'
 
 type Props = {
@@ -6,8 +8,8 @@ type Props = {
   extraBot: boolean
   onExtraBot: (on: boolean) => void
   onStartSolo?: () => void
-  /** Humans seated at a shared table; omit for a solo setup. */
-  humans?: number
+  /** Set for a multiplayer lobby, where the host picks how many bots to add. */
+  multiplayer?: { humans: number; bots: number; onBots: (n: number) => void }
   disabled?: boolean
   busy?: boolean
 }
@@ -18,51 +20,76 @@ export function HitStaySetup({
   extraBot,
   onExtraBot,
   onStartSolo,
-  humans,
+  multiplayer,
   disabled,
   busy,
 }: Props) {
   const lockFields = Boolean(disabled)
   const lockStart = Boolean(disabled || busy)
-  const shared = humans != null
-  const floor = Math.max(2, Math.min(4, humans ?? 1))
-  const seats = Math.max(floor, Math.min(4, playerCount))
+  const seats = Math.max(2, Math.min(4, playerCount))
+  const humans = multiplayer?.humans ?? 0
+  const bots = multiplayer ? clampHitStayMpBots(multiplayer.bots, humans) : 0
+  const maxBots = maxHitStayMpBots(humans)
   return (
     <div className="hs-setup">
       <h2>Hit, Stay</h2>
       <p className="hs-setup-lead">
-        {shared ? 'Every player for themselves.' : 'Sit down with bots.'} Reveal one card, bet chips, then
-        hit or stay against the limit.
+        {multiplayer ? 'Every player for themselves.' : 'Sit down with bots.'} Reveal one card, bet chips,
+        then hit or stay against the limit.
       </p>
-      <label>
-        {shared ? 'Table seats (bots fill open seats)' : 'Table seats (you + bots)'}
-        <select
-          value={seats}
-          disabled={lockFields}
-          onChange={(e) => onPlayerCount(Number(e.target.value))}
-        >
-          {[2, 3, 4]
-            .filter((n) => n >= floor)
-            .map((n) => (
-              <option key={n} value={n}>
-                {n} seats
-              </option>
-            ))}
-        </select>
-      </label>
-      <label className="hs-setup-check">
-        <input
-          type="checkbox"
-          checked={extraBot}
-          disabled={lockFields}
-          onChange={(e) => onExtraBot(e.target.checked)}
-        />
-        Add an extra computer player
-      </label>
-      <p>
-        {seats + (extraBot ? 1 : 0)} players in this match. The table seats four, and the fifth seat is
-        always a computer.
-      </p>
+      {multiplayer ? (
+        <>
+          <div className="hs-bots" role="group" aria-labelledby="hs-bots-label">
+            <span id="hs-bots-label">Add bots</span>
+            <div className="hs-bots-row">
+              {Array.from({ length: MAX_MP_BOTS + 1 }, (_, n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={bots === n}
+                  aria-label={n === 0 ? 'No bots' : `${n} ${n === 1 ? 'bot' : 'bots'}`}
+                  disabled={lockFields || n > maxBots}
+                  onClick={() => multiplayer.onBots(n)}
+                >
+                  {n === 0 ? 'None' : n}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p>
+            {humans} {humans === 1 ? 'player' : 'players'} + {bots} {bots === 1 ? 'bot' : 'bots'} ={' '}
+            {humans + bots} of {MAX_SEATS} max.
+          </p>
+        </>
+      ) : (
+        <>
+          <label>
+            Table seats (you + bots)
+            <select
+              value={seats}
+              disabled={lockFields}
+              onChange={(e) => onPlayerCount(Number(e.target.value))}
+            >
+              <option value={2}>2 seats</option>
+              <option value={3}>3 seats</option>
+              <option value={4}>4 seats</option>
+            </select>
+          </label>
+          <label className="hs-setup-check">
+            <input
+              type="checkbox"
+              checked={extraBot}
+              disabled={lockFields}
+              onChange={(e) => onExtraBot(e.target.checked)}
+            />
+            Add an extra computer player
+          </label>
+          <p>
+            {seats + (extraBot ? 1 : 0)} players in this match. The table seats four, and the fifth seat is
+            always a computer.
+          </p>
+        </>
+      )}
       {onStartSolo ? (
         <button type="button" disabled={lockStart} onClick={onStartSolo}>
           Deal the table

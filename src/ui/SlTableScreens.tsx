@@ -35,7 +35,7 @@ import { PhaseItVariantSelect } from './PhaseItVariantSelect'
 import { YotsyVariantSelect } from './YotsyVariantSelect'
 import { RowShamBoVariantSelect } from './RowShamBoVariantSelect'
 import { SeatMap } from './SeatMap'
-import { hitStayExtraBotName, hitStayMpRoster } from '../core/hitstay/roster'
+import { hitStayMpRoster, hitStaySoloRoster } from '../core/hitstay/roster'
 import type { SlBootstrap } from '../sl/bootstrap'
 import { openMatchInBrowser } from '../sl/sessionUrl'
 import {
@@ -128,6 +128,8 @@ type Props = {
   onHitstayPlayerCount: (n: number) => void
   hitstayExtraBot: boolean
   onHitstayExtraBot: (on: boolean) => void
+  hitstayBots: number
+  onHitstayBots: (n: number) => void
   onFamily: (family: GameFamily) => void
   partnership: boolean
   onPartnership: (v: boolean) => void
@@ -218,6 +220,8 @@ export function SlTableScreens({
   onHitstayPlayerCount,
   hitstayExtraBot,
   onHitstayExtraBot,
+  hitstayBots,
+  onHitstayBots,
   onFamily,
   partnership,
   onPartnership,
@@ -420,17 +424,18 @@ export function SlTableScreens({
     occupants.length > 0
       ? occupants
       : [{ seat: youSeat, name: displayName || 'You', uid: boot.uid, joined: iJoined }]
-  const hitstayRoster = isHitstayTable
-    ? hitStayMpRoster(
-        seating.map((o) => ({ ...o, joined: true })),
-        hitstayPlayerCount,
-      )
-    : []
+  const hitstaySeated = seating.map((o) => ({ ...o, joined: true }))
+  const hitstayHumans = hitstaySeated.filter((o) => o.seat >= 0 && o.seat < 4).length
+  const hitstayMp = showMpLobby || activeCount >= 2 || hitstayHumans >= 2
+  const hitstayRoster = !isHitstayTable
+    ? []
+    : hitstayMp
+      ? hitStayMpRoster(hitstaySeated, hitstayBots)
+      : hitStaySoloRoster(hitstaySeated, hitstayPlayerCount, hitstayExtraBot)
   const hitstayFfa = isHitstayTable
     ? { bots: Object.fromEntries(hitstayRoster.filter((r) => r.isBot).map((r) => [r.seatIndex, r.displayName])) }
     : undefined
-  const hitstayNames = hitstayRoster.map((r) => r.displayName)
-  if (isHitstayTable && hitstayExtraBot) hitstayNames.push(`${hitStayExtraBotName(hitstayRoster)} (extra computer)`)
+  const hitstayNames = hitstayRoster.map((r) => (r.isBot ? `${r.displayName} (bot)` : r.displayName))
   const matchup = isHitstayTable
     ? `Free-for-all with ${hitstayNames.length} players: ${hitstayNames.join(', ')}.`
     : matchupSentence(chairsFromOccupants(seating, youSeat), youSeat)
@@ -661,7 +666,7 @@ export function SlTableScreens({
             onPlayerCount={onHitstayPlayerCount}
             extraBot={hitstayExtraBot}
             onExtraBot={onHitstayExtraBot}
-            humans={hitstayRoster.filter((r) => !r.isBot).length}
+            multiplayer={hitstayMp ? { humans: hitstayHumans, bots: hitstayBots, onBots: onHitstayBots } : undefined}
             disabled={!canEditRules || seatedBrowser}
             busy={busy}
             onStartSolo={canSolo ? () => void onStartSolo() : undefined}
@@ -1012,7 +1017,7 @@ export function SlTableScreens({
                     : isCodemasterTable
                       ? 'Solo races the secret code (bots fill extra seats). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
                     : isHitstayTable
-                      ? 'Solo plays against bots. Multiplayer: Create with 2+ humans, Ready up, and the host starts. Bots fill any open seats you chose.'
+                      ? 'Solo plays against bots. Multiplayer: Create with 2+ humans, add up to 3 bots, Ready up, and the host starts.'
                     : isRummyTable
                       ? 'Solo and multiplayer use your player count — empty chairs are computers.'
                       : 'Multiplayer is always four hands. Seating picks teams — empty chairs are computers.'}

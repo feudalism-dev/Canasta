@@ -1,6 +1,5 @@
 import Peer, { type DataConnection } from 'peerjs'
 import {
-  addExtraBot,
   advanceTimedPhase,
   applyBet,
   applyReveal,
@@ -16,8 +15,7 @@ import {
   type EngineState,
 } from '../core/hitstay/gameEngine'
 import {
-  clampHitStaySeats,
-  hitStayExtraBotName,
+  clampHitStayMpBots,
   hitStayHumanUuid,
   hitStayMpRoster,
   type HitStayRosterSeat,
@@ -38,7 +36,7 @@ export type HitStayLobbySeat = {
 
 type Wire =
   | { t: 'hello'; name: string; avatarUid?: string; seat?: number }
-  | { t: 'lobby'; seats: HitStayLobbySeat[]; roomCode: string; playerCount: number; extraBot: boolean }
+  | { t: 'lobby'; seats: HitStayLobbySeat[]; roomCode: string; botCount: number }
   | { t: 'ready'; ready: boolean }
   | { t: 'view'; view: ClientRoomState; you: string; hostNow: number }
   | { t: 'move'; move: HitStayMove }
@@ -54,12 +52,10 @@ export type HitStayPeerSession = {
   localUuid: string
   status: string
   error: string | null
-  playerCount: number
-  extraBot: boolean
+  botCount: number
   onChange: (cb: () => void) => () => void
   setReady: (ready: boolean) => void
-  setPlayerCount: (n: number) => void
-  setExtraBot: (on: boolean) => void
+  setBotCount: (n: number) => void
   startMatch: (occupants?: Occupant[]) => void
   newMatch: () => void
   submit: (move: HitStayMove) => { ok: true } | { ok: false; error: string }
@@ -70,8 +66,7 @@ type HostOpts = {
   roomCode: string
   avatarUid?: string
   seat?: number
-  playerCount?: number
-  extraBot?: boolean
+  botCount?: number
 }
 
 function waitOpen(peer: Peer): Promise<void> {
@@ -161,14 +156,9 @@ export function buildHitStayMatch(
   code: string,
   hostUuid: string,
   roster: HitStayRosterSeat[],
-  extraBot: boolean,
   now: number,
 ): EngineState | null {
-  let lobby = createSeatedLobby(code, hostUuid, roster)
-  if (extraBot) {
-    const extra = addExtraBot(lobby, hitStayExtraBotName(roster))
-    if (extra.ok) lobby = extra.state
-  }
+  const lobby = createSeatedLobby(code, hostUuid, roster)
   const started = startEngineMatch(lobby, Math.random, now)
   return started.ok ? started.state : null
 }
@@ -191,8 +181,7 @@ export function buildSession(
   let localUuid = uuidOf({ id: localId, avatarUid: opts.avatarUid, seat: opts.seat })
   let status = isHost ? `Room ${code}` : 'Joining…'
   let error: string | null = null
-  let playerCount = clampHitStaySeats(opts.playerCount ?? 2)
-  let extraBot = Boolean(opts.extraBot)
+  let botCount = clampHitStayMpBots(opts.botCount ?? 0)
   let roster: HitStayRosterSeat[] = []
   let timer: ReturnType<typeof setInterval> | null = null
   let lastBotAt = 0
@@ -208,7 +197,7 @@ export function buildSession(
 
   const syncLobby = () => {
     if (!isHost) return
-    conns.forEach((c) => send(c, { t: 'lobby', seats, roomCode: code, playerCount, extraBot }))
+    conns.forEach((c) => send(c, { t: 'lobby', seats, roomCode: code, botCount }))
     notify()
   }
 
@@ -264,7 +253,7 @@ export function buildSession(
   }
 
   const begin = () => {
-    const next = buildHitStayMatch(code, localUuid, roster, extraBot, Date.now())
+    const next = buildHitStayMatch(code, localUuid, roster, Date.now())
     if (!next) {
       error = 'Need at least 2 players.'
       notify()
@@ -330,8 +319,7 @@ export function buildSession(
 
     if (msg.t === 'lobby') {
       seats = msg.seats
-      playerCount = clampHitStaySeats(msg.playerCount)
-      extraBot = Boolean(msg.extraBot)
+      botCount = clampHitStayMpBots(msg.botCount)
       status = `Room ${msg.roomCode}`
       notify()
     } else if (msg.t === 'view') {
@@ -398,11 +386,8 @@ export function buildSession(
     get error() {
       return error
     },
-    get playerCount() {
-      return playerCount
-    },
-    get extraBot() {
-      return extraBot
+    get botCount() {
+      return botCount
     },
     onChange: (cb) => {
       listeners.add(cb)
@@ -416,15 +401,9 @@ export function buildSession(
         toHost({ t: 'ready', ready })
       }
     },
-    setPlayerCount: (n) => {
+    setBotCount: (n) => {
       if (!isHost || engine) return
-      playerCount = clampHitStaySeats(n)
-      clearReady()
-      syncLobby()
-    },
-    setExtraBot: (on) => {
-      if (!isHost || engine) return
-      extraBot = on
+      botCount = clampHitStayMpBots(n)
       clearReady()
       syncLobby()
     },
@@ -448,7 +427,7 @@ export function buildSession(
         else merged.push(occ)
         s.seat = seat
       }
-      roster = hitStayMpRoster(merged, playerCount)
+      roster = hitStayMpRoster(merged, botCount)
       begin()
     },
     newMatch: () => {
