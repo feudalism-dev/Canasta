@@ -69,7 +69,7 @@ export function CodeMasterSetup({
           checked={house.allowDuplicates}
           onChange={(e) => onHouse({ ...house, allowDuplicates: e.target.checked })}
         />
-        Allow the same symbol more than once in the code
+        Allow repeats (the same symbol more than once)
       </label>
       <button type="button" className="cm-setup-start" disabled={lockStart} onClick={onStartSolo}>
         Start match

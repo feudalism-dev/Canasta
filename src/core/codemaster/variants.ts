@@ -1,7 +1,7 @@
 import type { CodeMasterConfig, CodeMasterHouse, CodeMasterVariant } from './types'
 
 export const DEFAULT_CODEMASTER_HOUSE: CodeMasterHouse = {
-  allowDuplicates: true,
+  allowDuplicates: false,
 }
 
 const CLASSIC_COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange']

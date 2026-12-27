@@ -13,7 +13,7 @@ Brand name **Code Master** (Mastermind-style codebreaking parlor).
 
 | Id | Status | Notes |
 |----|--------|--------|
-| `classic` | ready | 6 colors · 4 slots · 10 guesses · duplicates allowed |
+| `classic` | ready | 6 colors · 4 slots · 10 guesses · repeats off by default |
 | `deluxe` | ready | 8 colors · 5 slots · 12 guesses |
 | `cipher` | ready | Letters A–F + digits 0–9 · 5 slots · 12 guesses |
 | `digits` | ready | Digits 0–9 · 6 slots · 12 guesses |

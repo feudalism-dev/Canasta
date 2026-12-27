@@ -18,10 +18,9 @@ describe('codemaster grade', () => {
 })
 
 describe('codemaster duplicates house rule', () => {
-  it('rejects duplicate guesses when house forbids them', () => {
-    const s = createCodeMasterMatch(['You'], [false], 'classic', 11, {
-      allowDuplicates: false,
-    })
+  it('rejects duplicate guesses by default', () => {
+    const s = createCodeMasterMatch(['You'], [false], 'classic', 11)
+    expect(s.config.house.allowDuplicates).toBe(false)
     expect(new Set(s.secret).size).toBe(s.secret.length)
     const bad = applyCodeMasterMove(s, {
       type: 'submitGuess',
@@ -29,6 +28,28 @@ describe('codemaster duplicates house rule', () => {
       code: ['red', 'red', 'blue', 'green'],
     })
     expect(bad.ok).toBe(false)
+  })
+
+  it('accepts repeats when the option is on', () => {
+    const s = createCodeMasterMatch(['You'], [false], 'classic', 11, { allowDuplicates: true })
+    const res = applyCodeMasterMove(s, {
+      type: 'submitGuess',
+      playerId: 'p0',
+      code: ['red', 'red', 'blue', 'green'],
+    })
+    expect(res.ok).toBe(true)
+  })
+
+  it('never accepts an empty slot', () => {
+    for (const allowDuplicates of [false, true]) {
+      const s = createCodeMasterMatch(['You'], [false], 'classic', 11, { allowDuplicates })
+      const res = applyCodeMasterMove(s, {
+        type: 'submitGuess',
+        playerId: 'p0',
+        code: ['red', '', 'blue', 'green'],
+      })
+      expect(res.ok).toBe(false)
+    }
   })
 })
 
@@ -50,7 +71,7 @@ describe('codemaster rules', () => {
     const res = applyCodeMasterMove(s, {
       type: 'submitGuess',
       playerId: 'p0',
-      code: s.secret.map((x, i) => (i === 0 ? x : s.config.alphabet.find((a) => a !== x)!)),
+      code: [s.secret[0]!, s.secret[2]!, s.secret[3]!, s.secret[1]!],
     })
     expect(res.ok).toBe(true)
     if (!res.ok) return

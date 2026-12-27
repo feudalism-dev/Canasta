@@ -27,7 +27,7 @@ export function randomCode(
   alphabet: CodeMasterSymbol[],
   slots: number,
   seed: number,
-  allowDuplicates = true,
+  allowDuplicates = false,
 ): CodeMasterSymbol[] {
   const rng = createRng(seed)
   if (allowDuplicates || alphabet.length < slots) {

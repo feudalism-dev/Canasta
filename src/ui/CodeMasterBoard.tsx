@@ -308,7 +308,7 @@ export function CodeMasterBoard({
           <h2>Code Master</h2>
           <span>
             {codeMasterVariantLabel(variant)} · {slots} slots · {maxGuesses} guesses
-            {house.allowDuplicates ? '' : ' · no duplicates'}
+            {house.allowDuplicates ? ' · repeats on' : ' · no repeats'}
           </span>
         </div>
         <p className={`cm-msg${error ? ' is-error' : ''}`} role="status">
@@ -396,7 +396,7 @@ export function CodeMasterBoard({
                   <strong>{myScore.points.toLocaleString()}</strong>
                   <span>
                     points · {myScore.leftoverRows} × {myScore.basePerRow}
-                    {myScore.noDupBonus > 0 ? ` + ${myScore.noDupBonus} no-duplicate bonus` : ''}
+                    {myScore.noDupBonus > 0 ? ` + ${myScore.noDupBonus} no-repeats bonus` : ''}
                   </span>
                 </div>
               ) : (
@@ -429,7 +429,11 @@ export function CodeMasterBoard({
                   Last guess: <b>{last.exact}</b> black, <b>{last.near}</b> white
                 </p>
               ) : (
-                <p className="cm-last">Pick a symbol for each slot, then submit.</p>
+                <p className="cm-last">
+                  {house.allowDuplicates
+                    ? 'Fill every slot, then submit. Repeats are allowed.'
+                    : 'Fill every slot with a different symbol, then submit.'}
+                </p>
               )}
 
               <div className="cm-pegs cm-big cm-draft-slots">
@@ -566,7 +570,7 @@ export function CodeMasterBoard({
             <h3 className="cm-label">High scores</h3>
             <p className="cm-hi-note">
               {codeMasterVariantLabel(variant)}
-              {house.allowDuplicates ? '' : ' · no duplicates'}
+              {house.allowDuplicates ? ' · repeats on' : ' · no repeats'}
             </p>
             {highScores.length === 0 ? (
               <p className="cm-hi-empty">Crack a code to post a score.</p>

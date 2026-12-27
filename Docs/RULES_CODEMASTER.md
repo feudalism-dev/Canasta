@@ -17,7 +17,9 @@ Example: secret `R B G Y`, guess `R G B O` → **1 black** (R), **2 white** (B a
 
 | Rule | Default | Notes |
 |------|---------|--------|
-| Allow duplicates | on | When off, the secret and every guess must use unique symbols |
+| Allow repeats | off | When off, the secret and every guess must use unique symbols |
+
+Every slot in the secret and in each guess must be filled.
 
 ## Variants
 

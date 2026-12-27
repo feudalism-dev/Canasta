@@ -47,7 +47,7 @@ describe('codemaster breaker score', () => {
   })
 
   it('scores the cracking player from match state', () => {
-    let s = createCodeMasterMatch(['You'], [false], 'classic', 9)
+    let s = createCodeMasterMatch(['You'], [false], 'classic', 9, { allowDuplicates: true })
     const res = applyCodeMasterMove(s, {
       type: 'submitGuess',
       playerId: 'p0',

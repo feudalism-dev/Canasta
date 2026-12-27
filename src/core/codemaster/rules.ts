@@ -50,9 +50,12 @@ export function applyCodeMasterMove(
     return { ok: false, error: 'No guesses left.' }
   }
 
-  const code = move.code.map((s) => String(s))
-  if (code.length !== next.config.slots) {
+  if (move.code.length !== next.config.slots) {
     return { ok: false, error: `Need ${next.config.slots} symbols.` }
+  }
+  const code = Array.from(move.code, (s) => (s == null ? '' : String(s)))
+  if (code.some((s) => !s)) {
+    return { ok: false, error: 'Fill every slot before submitting.' }
   }
   for (const s of code) {
     if (!next.config.alphabet.includes(s)) {
@@ -63,7 +66,7 @@ export function applyCodeMasterMove(
     const seen = new Set<string>()
     for (const s of code) {
       if (seen.has(s)) {
-        return { ok: false, error: 'House rule: no duplicate symbols.' }
+        return { ok: false, error: 'Repeats are off — use each symbol once.' }
       }
       seen.add(s)
     }
