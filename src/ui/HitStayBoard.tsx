@@ -6,7 +6,7 @@ import type { HitStayMove } from './hitstayLocalSession'
 import '../styles/hitstay.css'
 
 type Props = {
-  state: EngineState
+  state: EngineState | ClientRoomState
   localUuid: string
   onMove: (move: HitStayMove) => void
   onNewMatch?: () => void
@@ -231,7 +231,10 @@ function SeatPod({
 }
 
 export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, error }: Props) {
-  const view = useMemo(() => projectForViewer(state, localUuid), [state, localUuid])
+  const view = useMemo(
+    () => ('deck' in state ? projectForViewer(state, localUuid) : state),
+    [state, localUuid],
+  )
   const me = view.players.find((p) => p.uuid === localUuid) ?? view.players[0]!
   const opponents = view.players.filter((p) => p.uuid !== me.uuid)
   const myTurn = view.activeSeat === me.seatIndex
@@ -247,7 +250,7 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
   const raiseVerb = canCheck ? 'Bet to' : 'Raise to'
   const showdown = isShowdownPhase(view.phase)
   const pocket = splitHand(me.hand, false).pocket
-  const revealing = view.phase === 'CHOOSE_REVEAL' && !me.hasRevealedInitial
+  const revealing = view.phase === 'CHOOSE_REVEAL' && !me.hasRevealedInitial && !me.eliminated && !me.folded
   const over = me.handSum != null && me.handSum > view.targetLimit
   const [now, setNow] = useState(() => Date.now())
   const seenPublic = useRef(new Set<string>())
@@ -462,7 +465,9 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
                 <button type="button" className="primary" onClick={onNewMatch}>
                   New match
                 </button>
-              ) : null}
+              ) : (
+                <span>Waiting for the host to start a new match.</span>
+              )}
             </div>
           ) : null}
         </div>
@@ -493,17 +498,23 @@ function phaseHint(
   canCheck: boolean,
   callNeed: number,
 ): string {
+  const actor = view.players.find((p) => p.seatIndex === view.activeSeat)?.displayName
+  const me = view.players.find((p) => p.seatIndex === view.youSeat)
   if (view.phase === 'ANTE_AND_ROLL') return 'Antes slide into the pot. Rolling the limit…'
-  if (view.phase === 'CHOOSE_REVEAL') return 'Choose one pocket card to show the table.'
+  if (view.phase === 'CHOOSE_REVEAL') {
+    if (me?.eliminated) return 'You are out of chips. Watching the rest of the match.'
+    if (me?.hasRevealedInitial) return 'Waiting for the others to show a card.'
+    return 'Choose one pocket card to show the table.'
+  }
   if (view.phase === 'BETTING_1' || view.phase === 'BETTING_2') {
-    if (!myTurn) return 'Waiting on the next bet.'
+    if (!myTurn) return actor ? `Waiting on ${actor} to bet.` : 'Waiting on the next bet.'
     const capped = view.tableHighBet >= view.shortestStackCap
     if (canCheck) return 'No bet to match — check or bet.'
     return capped
       ? `Facing a bet of ${view.tableHighBet} — call ${callNeed} or fold.`
       : `Facing a bet of ${view.tableHighBet} — call ${callNeed}, raise, or fold.`
   }
-  if (view.phase === 'HIT_STAY') return myTurn ? 'Hit for one table card, or stay.' : 'Waiting on hit or stay.'
+  if (view.phase === 'HIT_STAY') return myTurn ? 'Hit for one table card, or stay.' : actor ? `Waiting on ${actor} to hit or stay.` : 'Waiting on hit or stay.'
   if (view.phase === 'SHOWDOWN') return 'Showdown — closest to the limit without going over.'
   if (view.phase === 'ROUND_END') return 'Chips paid. Next ante coming up.'
   if (view.phase === 'GAME_OVER') return 'Last stack takes the match.'

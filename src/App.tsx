@@ -103,6 +103,7 @@ import { startRowShamBoSolo, type RowShamBoLocalSession } from './ui/rowshamboLo
 import { startBattleFleetSolo, type BattleFleetLocalSession } from './ui/battlefleetLocalSession'
 import { startWarfrontSolo, type WarfrontLocalSession } from './ui/warfrontLocalSession'
 import { startCodeMasterSolo, type CodeMasterLocalSession } from './ui/codemasterLocalSession'
+import { createHitStayPeerHost, joinHitStayPeerRoom, type HitStayPeerSession } from './net/hitstayPeerSession'
 import { startHitStaySolo, type HitStayLocalSession } from './ui/hitstayLocalSession'
 import {
   clearMatchResume,
@@ -267,6 +268,7 @@ function AppInner() {
   const [hitstayExtraBot, setHitstayExtraBot] = useState(false)
   const [hitstayPlay, setHitstayPlay] = useState(urlPlayHitStay)
   const [hitstayLocal, setHitstayLocal] = useState<HitStayLocalSession | null>(null)
+  const [hitstayPeer, setHitstayPeer] = useState<HitStayPeerSession | null>(null)
   const [hitstayError, setHitstayError] = useState<string | null>(null)
   const [partnership, setPartnership] = useState(true)
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal')
@@ -399,7 +401,7 @@ function AppInner() {
       Boolean(warfrontPeer)
     const codemasterUi =
       family === 'codemaster' || codemasterPlay || Boolean(codemasterLocal)
-    const hitstayUi = family === 'hitstay' || hitstayPlay || Boolean(hitstayLocal)
+    const hitstayUi = family === 'hitstay' || hitstayPlay || Boolean(hitstayLocal) || Boolean(hitstayPeer)
     const hideCanastaChrome =
       rummyUi ||
       trickUi ||
@@ -419,6 +421,7 @@ function AppInner() {
           family={family}
           parked={Boolean(slBoot?.parked)}
           roomCode={
+            hitstayPeer?.roomCode ||
             battlefleetPeer?.roomCode ||
           warfrontPeer?.roomCode ||
             warfrontPeer?.roomCode ||
@@ -492,7 +495,8 @@ function AppInner() {
               codemasterPlay ||
               codemasterLocal ||
               hitstayPlay ||
-              hitstayLocal)
+              hitstayLocal ||
+              hitstayPeer?.state)
               ? () => void leaveToMenu(true)
               : undefined
           }
@@ -528,7 +532,8 @@ function AppInner() {
         warfrontLocal ||
         warfrontPeer?.state ||
         codemasterLocal ||
-        hitstayLocal) &&
+        hitstayLocal ||
+        hitstayPeer?.state) &&
       screen === 'sl'
     )
       setScreen('game')
@@ -555,6 +560,7 @@ function AppInner() {
     warfrontPeer?.state,
     codemasterLocal,
     hitstayLocal,
+    hitstayPeer?.state,
     tick,
   ])
 
@@ -672,6 +678,17 @@ function AppInner() {
     if (!hitstayLocal) return
     return hitstayLocal.onChange(() => setTick((t) => t + 1))
   }, [hitstayLocal])
+
+  useEffect(() => {
+    if (!hitstayPeer) return
+    return hitstayPeer.onChange(() => setTick((t) => t + 1))
+  }, [hitstayPeer])
+
+  useEffect(() => {
+    if (!hitstayPeer || hitstayPeer.isHost || hitstayPeer.seats.length === 0) return
+    setHitstayPlayerCount(hitstayPeer.playerCount)
+    setHitstayExtraBot(hitstayPeer.extraBot)
+  }, [hitstayPeer, tick])
 
   useEffect(() => {
     if (!rowshamboPeer) return
@@ -860,6 +877,8 @@ function AppInner() {
     battlefleetPeer?.destroy()
     codemasterLocal?.destroy()
     hitstayLocal?.destroy()
+    hitstayPeer?.destroy()
+    setHitstayPeer(null)
     setCodemasterLocal(null)
     setCodemasterPlay(false)
     setHitstayLocal(null)
@@ -1415,6 +1434,8 @@ function AppInner() {
     battlefleetPeer?.destroy()
     codemasterLocal?.destroy()
     hitstayLocal?.destroy()
+    hitstayPeer?.destroy()
+    setHitstayPeer(null)
     setPeer(null)
     setLocal(null)
     setRummyPeer(null)
@@ -1553,7 +1574,8 @@ function AppInner() {
     !battlefleetLocal &&
     !battlefleetPeer?.state &&
     !warfrontLocal &&
-    !warfrontPeer?.state
+    !warfrontPeer?.state &&
+    !hitstayPeer?.state
   ) {
     return wrap(
       <SlTableScreens
@@ -1722,10 +1744,16 @@ function AppInner() {
         codemasterHouse={codemasterHouse}
         onCodemasterHouse={setCodemasterHouse}
         hitstayPlayerCount={hitstayPlayerCount}
-        onHitstayPlayerCount={setHitstayPlayerCount}
+        onHitstayPlayerCount={(n) => {
+          setHitstayPlayerCount(n)
+          hitstayPeer?.setPlayerCount(n)
+        }}
         hitstayExtraBot={hitstayExtraBot}
-        onHitstayExtraBot={setHitstayExtraBot}
-        onCreatedMp={async (roomCode) => {
+        onHitstayExtraBot={(on) => {
+          setHitstayExtraBot(on)
+          hitstayPeer?.setExtraBot(on)
+        }}
+        onCreatedMp={async (roomCode, st) => {
           peer?.destroy()
           local?.destroy()
           rummyPeer?.destroy()
@@ -1736,6 +1764,22 @@ function AppInner() {
           yotsyPeer?.destroy()
           rowshamboPeer?.destroy()
           battlefleetPeer?.destroy()
+          hitstayPeer?.destroy()
+          setHitstayPeer(null)
+          if (family === 'hitstay' || resolveTableFamily(st.family) === 'hitstay') {
+            const session = await createHitStayPeerHost(name, {
+              roomCode,
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+              playerCount: hitstayPlayerCount,
+              extraBot: hitstayExtraBot,
+            })
+            setHitstayPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
           if (family === 'warfront') {
             const session = await createWarfrontPeerHost(name, {
               roomCode,
@@ -1970,7 +2014,7 @@ function AppInner() {
           setTrickPeer(null)
           slMatchKind.current = 'mp'
         }}
-        onJoinedMp={async (roomCode) => {
+        onJoinedMp={async (roomCode, st) => {
           peer?.destroy()
           local?.destroy()
           rummyPeer?.destroy()
@@ -1981,6 +2025,19 @@ function AppInner() {
           yotsyPeer?.destroy()
           rowshamboPeer?.destroy()
           battlefleetPeer?.destroy()
+          hitstayPeer?.destroy()
+          setHitstayPeer(null)
+          if (family === 'hitstay' || resolveTableFamily(st.family) === 'hitstay') {
+            const session = await joinHitStayPeerRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setHitstayPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
           if (family === 'warfront') {
             const session = await joinWarfrontPeerRoom(roomCode, name, {
               avatarUid: slBoot.uid,
@@ -2178,7 +2235,9 @@ function AppInner() {
           const occupants = (tableStatus?.roster || [])
             .filter((r) => r.seat >= 0 && r.joined)
             .map((r) => ({ seat: r.seat, name: r.name, uid: r.uid, joined: true }))
-          if (family === 'warfront') {
+          if (family === 'hitstay') {
+            hitstayPeer?.startMatch(occupants)
+          } else if (family === 'warfront') {
             warfrontPeer?.startMatch(occupants)
           } else if (family === 'battlefleet') {
             battlefleetPeer?.startMatch(occupants)
@@ -2213,6 +2272,8 @@ function AppInner() {
           battlefleetPeer?.destroy()
           warfrontPeer?.destroy()
           setWarfrontPeer(null)
+          hitstayPeer?.destroy()
+          setHitstayPeer(null)
           setWarfrontLocal(null)
           setPeer(null)
           setRummyPeer(null)
@@ -2237,6 +2298,8 @@ function AppInner() {
           battlefleetPeer?.destroy()
           warfrontPeer?.destroy()
           setWarfrontPeer(null)
+          hitstayPeer?.destroy()
+          setHitstayPeer(null)
           setWarfrontLocal(null)
           setPeer(null)
           setRummyPeer(null)
@@ -2250,6 +2313,7 @@ function AppInner() {
           slMatchKind.current = 'none'
         }}
         peerHasState={Boolean(
+          hitstayPeer?.state ||
           peer?.state ||
             rummyPeer?.state ||
             trickPeer?.state ||
@@ -2271,6 +2335,19 @@ function AppInner() {
           yotsyPeer?.destroy()
           rowshamboPeer?.destroy()
           battlefleetPeer?.destroy()
+          hitstayPeer?.destroy()
+          setHitstayPeer(null)
+          if (family === 'hitstay') {
+            const session = await joinHitStayPeerRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setHitstayPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
           if (family === 'warfront') {
             const session = await joinWarfrontPeerRoom(roomCode, name, {
               avatarUid: slBoot.uid,
@@ -2457,6 +2534,7 @@ function AppInner() {
           slMatchKind.current = 'mp'
         }}
         peerRoomCode={
+          hitstayPeer?.roomCode ||
           battlefleetPeer?.roomCode ||
           rowshamboPeer?.roomCode ||
           yotsyPeer?.roomCode ||
@@ -2467,6 +2545,7 @@ function AppInner() {
           peer?.roomCode
         }
         peerSeats={
+          hitstayPeer?.seats ||
           battlefleetPeer?.seats ||
           warfrontPeer?.seats ||
           rowshamboPeer?.seats ||
@@ -2479,6 +2558,7 @@ function AppInner() {
           peer?.seats
         }
         isPeerHost={
+          hitstayPeer?.isHost ??
           battlefleetPeer?.isHost ??
           warfrontPeer?.isHost ??
           rowshamboPeer?.isHost ??
@@ -2491,6 +2571,7 @@ function AppInner() {
           peer?.isHost
         }
         onPeerReadyToggle={(ready) => {
+          hitstayPeer?.setReady(ready)
           battlefleetPeer?.setReady(ready)
           warfrontPeer?.setReady(ready)
           rowshamboPeer?.setReady(ready)
@@ -2507,6 +2588,29 @@ function AppInner() {
         onCoachTips={(on) => {
           writeCoachTips(on)
           setCoachTips(on)
+        }}
+      />,
+    )
+  }
+
+  if (hitstayPeer?.state) {
+    return wrap(
+      <HitStayBoard
+        state={hitstayPeer.state}
+        localUuid={hitstayPeer.localUuid}
+        error={hitstayError || hitstayPeer.error}
+        onNewMatch={
+          hitstayPeer.isHost
+            ? () => {
+                hitstayPeer.newMatch()
+                setHitstayError(null)
+              }
+            : undefined
+        }
+        onLeave={() => void leaveToMenu(true)}
+        onMove={(move) => {
+          const res = hitstayPeer.submit(move)
+          setHitstayError(res.ok ? null : res.error)
         }}
       />,
     )

@@ -1,4 +1,4 @@
-import { COMPUTER_NAMES } from '../core/tableSeating'
+import { HITSTAY_BOT_NAMES as BOT_NAMES } from '../core/hitstay/roster'
 import {
   addExtraBot,
   advanceTimedPhase,
@@ -20,8 +20,6 @@ import { TABLE_SEATS } from '../core/hitstay/types'
 
 export const HITSTAY_BOT_MS = 700
 export const HITSTAY_TICK_MS = 200
-
-const BOT_NAMES = [...COMPUTER_NAMES, 'Copper', 'Onyx']
 
 export type HitStayMove =
   | { type: 'reveal'; cardId: string }

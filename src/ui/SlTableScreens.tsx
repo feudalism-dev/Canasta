@@ -35,6 +35,7 @@ import { PhaseItVariantSelect } from './PhaseItVariantSelect'
 import { YotsyVariantSelect } from './YotsyVariantSelect'
 import { RowShamBoVariantSelect } from './RowShamBoVariantSelect'
 import { SeatMap } from './SeatMap'
+import { hitStayExtraBotName, hitStayMpRoster } from '../core/hitstay/roster'
 import type { SlBootstrap } from '../sl/bootstrap'
 import { openMatchInBrowser } from '../sl/sessionUrl'
 import {
@@ -419,7 +420,20 @@ export function SlTableScreens({
     occupants.length > 0
       ? occupants
       : [{ seat: youSeat, name: displayName || 'You', uid: boot.uid, joined: iJoined }]
-  const matchup = matchupSentence(chairsFromOccupants(seating, youSeat), youSeat)
+  const hitstayRoster = isHitstayTable
+    ? hitStayMpRoster(
+        seating.map((o) => ({ ...o, joined: true })),
+        hitstayPlayerCount,
+      )
+    : []
+  const hitstayFfa = isHitstayTable
+    ? { bots: Object.fromEntries(hitstayRoster.filter((r) => r.isBot).map((r) => [r.seatIndex, r.displayName])) }
+    : undefined
+  const hitstayNames = hitstayRoster.map((r) => r.displayName)
+  if (isHitstayTable && hitstayExtraBot) hitstayNames.push(`${hitStayExtraBotName(hitstayRoster)} (extra computer)`)
+  const matchup = isHitstayTable
+    ? `Free-for-all with ${hitstayNames.length} players: ${hitstayNames.join(', ')}.`
+    : matchupSentence(chairsFromOccupants(seating, youSeat), youSeat)
 
   if (!entered) {
     return (
@@ -647,9 +661,10 @@ export function SlTableScreens({
             onPlayerCount={onHitstayPlayerCount}
             extraBot={hitstayExtraBot}
             onExtraBot={onHitstayExtraBot}
+            humans={hitstayRoster.filter((r) => !r.isBot).length}
             disabled={!canEditRules || seatedBrowser}
             busy={busy}
-            onStartSolo={() => void onStartSolo()}
+            onStartSolo={canSolo ? () => void onStartSolo() : undefined}
           />
         ) : (
           <label>
@@ -919,7 +934,7 @@ export function SlTableScreens({
             ) : null}
           </>
         ) : null}
-        <SeatMap occupants={seating} youSeat={youSeat} />
+        <SeatMap occupants={seating} youSeat={youSeat} ffa={hitstayFfa} />
         <p className="muted">{matchup}</p>
         {!seatedBrowser ? (
           <>
@@ -997,7 +1012,7 @@ export function SlTableScreens({
                     : isCodemasterTable
                       ? 'Solo races the secret code (bots fill extra seats). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
                     : isHitstayTable
-                      ? 'Solo fills empty table seats with bots (2–4), plus an optional extra computer player. Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
+                      ? 'Solo plays against bots. Multiplayer: Create with 2+ humans, Ready up, and the host starts. Bots fill any open seats you chose.'
                     : isRummyTable
                       ? 'Solo and multiplayer use your player count — empty chairs are computers.'
                       : 'Multiplayer is always four hands. Seating picks teams — empty chairs are computers.'}
@@ -1023,8 +1038,7 @@ export function SlTableScreens({
                 !['classic', 'kismet', 'yacht', 'generala'].includes(yotsyVariant)) ||
               (isRowshamboTable &&
                 !rowShamBoVariantOptions().some((o) => o.value === rowshamboVariant && o.ready)) ||
-              isCodemasterTable ||
-              isHitstayTable
+              isCodemasterTable
             }
             onClick={async () => {
               setBusy(true)
@@ -1045,9 +1059,6 @@ export function SlTableScreens({
         ) : null}
         {canCreate && isCodemasterTable ? (
           <p className="muted">Multiplayer rooms for Code Master are not wired yet — use Solo vs Computer.</p>
-        ) : null}
-        {canCreate && isHitstayTable ? (
-          <p className="muted">Multiplayer rooms for Hit, Stay are not wired yet — use Solo vs Computer.</p>
         ) : null}
         {canJoin && table?.roomCode ? (
           <button
@@ -1199,7 +1210,7 @@ export function SlTableScreens({
                   const notJoined = sitting.filter((r) => !r.joined)
                   if (notJoined.length) {
                     setErr(
-                      `${notJoined.map((r) => r.name).join(', ')} must Join before Start. Switch seats first if the teams are wrong.`,
+                      `${notJoined.map((r) => r.name).join(', ')} must Join before Start.${isHitstayTable ? '' : ' Switch seats first if the teams are wrong.'}`,
                     )
                     return
                   }

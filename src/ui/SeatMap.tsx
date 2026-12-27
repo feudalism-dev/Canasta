@@ -28,30 +28,51 @@ function ChairCard({ chair }: { chair: ChairView }) {
   )
 }
 
-export function SeatMap({ occupants, youSeat }: { occupants: Occupant[]; youSeat: number }) {
+/** Free-for-all seating: bots by chair index; chairs left out are empty. */
+export type FreeForAllSeating = { bots: Record<number, string> }
+
+function FfaChairCard({ chair, bot }: { chair: ChairView; bot?: string }) {
+  const human = !chair.computer
+  const cls = chair.you ? 'is-you' : human ? 'is-opp' : 'is-cpu'
+  const label = chair.you ? 'You' : human ? 'Opponent' : bot ? 'Computer' : 'Not playing'
+  return (
+    <div className={`lobby-chair ${cls}`}>
+      <span className="spec-seat-num">Seat {chair.seat + 1}</span>
+      <strong>{human ? chair.name : bot || 'Empty'}</strong>
+      <em>{label}</em>
+      {chair.joined ? <span className="tiny">{chair.ready ? 'Joined · Ready' : 'Joined'}</span> : null}
+    </div>
+  )
+}
+
+export function SeatMap({
+  occupants,
+  youSeat,
+  ffa,
+}: {
+  occupants: Occupant[]
+  youSeat: number
+  ffa?: FreeForAllSeating
+}) {
   const chairs = chairsFromOccupants(occupants, youSeat)
   const you = chairs[youSeat]
   const line = you ? `${you.name} is Player ${youSeat + 1}` : 'Sit a chair to pick your player number.'
+  const card = (i: number) =>
+    ffa ? <FfaChairCard chair={chairs[i]!} bot={ffa.bots[i]} /> : <ChairCard chair={chairs[i]!} />
   return (
     <div className="lobby-map-wrap">
       <div className="lobby-map" aria-label="Table seating">
-        <div className="lobby-north">
-          <ChairCard chair={chairs[2]!} />
-        </div>
-        <div className="lobby-west">
-          <ChairCard chair={chairs[3]!} />
-        </div>
+        <div className="lobby-north">{card(2)}</div>
+        <div className="lobby-west">{card(3)}</div>
         <div className="lobby-mid">
-          <span>1+3 vs 2+4</span>
+          <span>{ffa ? 'Free-for-all' : '1+3 vs 2+4'}</span>
         </div>
-        <div className="lobby-east">
-          <ChairCard chair={chairs[1]!} />
-        </div>
-        <div className="lobby-south">
-          <ChairCard chair={chairs[0]!} />
-        </div>
+        <div className="lobby-east">{card(1)}</div>
+        <div className="lobby-south">{card(0)}</div>
       </div>
-      <p className="muted tiny">{line}. {SEAT_HINT}</p>
+      {ffa ? null : (
+        <p className="muted tiny">{line}. {SEAT_HINT}</p>
+      )}
     </div>
   )
 }

@@ -241,6 +241,20 @@ export function fillBots(state: EngineState, count: number): EngineResult {
   return { ok: true, state: cur, toasts: [] }
 }
 
+/** Build a lobby whose players keep their physical table seats (0–3). */
+export function createSeatedLobby(
+  roomId: string,
+  hostUuid: string,
+  seats: { seatIndex: number; uuid: string; displayName: string; isBot: boolean }[],
+): EngineState {
+  const lobby = createLobby(roomId, hostUuid, '')
+  lobby.players = seats
+    .filter((s) => s.seatIndex >= 0 && s.seatIndex < TABLE_SEATS)
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+    .map((s) => emptyPlayer(s.seatIndex, s.uuid, s.displayName || `Seat ${s.seatIndex + 1}`, s.isBot))
+  return lobby
+}
+
 /** Seat the optional computer player in the reserved fifth seat. */
 export function addExtraBot(state: EngineState, displayName = 'Computer'): EngineResult {
   if (state.phase !== 'LOBBY') return { ok: false, error: 'Match already started.' }
@@ -296,7 +310,8 @@ function enterAnteAndRoll(state: EngineState, rng: Rng, now: number, toasts: Toa
   }
 
   state.targetLimit = randomInt(rng, LIMIT_MIN, LIMIT_MAX)
-  state.deck = shuffleDeck(buildDeck(), rng)
+  // Renumber after shuffling so a card id never reveals its rank.
+  state.deck = shuffleDeck(buildDeck(), rng).map((c, i) => ({ ...c, id: `c_${i}` }))
   dealHands(state)
   refreshCap(state)
   state.turnDeadlineMs = now + ANTE_MS
