@@ -156,9 +156,9 @@ export function familyAdSrc(family: GameFamily): string {
       case 'warfront':
       return `${base}assets/warfront_ad.svg`
       case 'codemaster':
-      return `${base}assets/codemaster_ad.svg`
+      return `${base}assets/codemaster_ad.jpg`
       case 'hitstay':
-      return `${base}assets/hitstay_ad.svg`
+      return `${base}assets/hitstay_ad.jpg`
       default:
       return `${base}assets/canasta_ad.jpg`
   }
