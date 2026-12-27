@@ -21,6 +21,8 @@ import { WarfrontBoard } from './ui/WarfrontBoard'
 import { WarfrontSetup } from './ui/WarfrontSetup'
 import { CodeMasterBoard } from './ui/CodeMasterBoard'
 import { CodeMasterSetup } from './ui/CodeMasterSetup'
+import { HitStayBoard } from './ui/HitStayBoard'
+import { HitStaySetup } from './ui/HitStaySetup'
 import { SlTableScreens } from './ui/SlTableScreens'
 import { ParkedHud } from './ui/ParkedHud'
 import { Scoreboard } from './ui/Scoreboard'
@@ -101,6 +103,7 @@ import { startRowShamBoSolo, type RowShamBoLocalSession } from './ui/rowshamboLo
 import { startBattleFleetSolo, type BattleFleetLocalSession } from './ui/battlefleetLocalSession'
 import { startWarfrontSolo, type WarfrontLocalSession } from './ui/warfrontLocalSession'
 import { startCodeMasterSolo, type CodeMasterLocalSession } from './ui/codemasterLocalSession'
+import { startHitStaySolo, type HitStayLocalSession } from './ui/hitstayLocalSession'
 import {
   clearMatchResume,
   loadMatchResume,
@@ -160,6 +163,7 @@ function AppInner() {
   const urlPlayBattleFleet = urlPlay === 'battlefleet'
   const urlPlayWarfront = urlPlay === 'warfront'
   const urlPlayCodeMaster = urlPlay === 'codemaster'
+  const urlPlayHitStay = urlPlay === 'hitstay'
   const [screen, setScreen] = useState<Screen>(
     tableHud || seatedBrowser
       ? 'sl'
@@ -172,7 +176,8 @@ function AppInner() {
           urlPlayRowshambo ||
           urlPlayBattleFleet ||
           urlPlayWarfront ||
-          urlPlayCodeMaster
+          urlPlayCodeMaster ||
+          urlPlayHitStay
         ? 'game'
         : 'menu',
   )
@@ -185,6 +190,7 @@ function AppInner() {
       if (play === 'battlefleet') return 'battlefleet'
       if (play === 'warfront') return 'warfront'
       if (play === 'codemaster') return 'codemaster'
+      if (play === 'hitstay') return 'hitstay'
       if (play === 'rowshambo') return 'rowshambo'
       if (play === 'yotsy') return 'yotsy'
       if (play === 'phaseit') return 'phaseit'
@@ -257,6 +263,10 @@ function AppInner() {
   const [codemasterPlay, setCodemasterPlay] = useState(urlPlayCodeMaster)
   const [codemasterLocal, setCodemasterLocal] = useState<CodeMasterLocalSession | null>(null)
   const [codemasterError, setCodemasterError] = useState<string | null>(null)
+  const [hitstayPlayerCount, setHitstayPlayerCount] = useState(2)
+  const [hitstayPlay, setHitstayPlay] = useState(urlPlayHitStay)
+  const [hitstayLocal, setHitstayLocal] = useState<HitStayLocalSession | null>(null)
+  const [hitstayError, setHitstayError] = useState<string | null>(null)
   const [partnership, setPartnership] = useState(true)
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal')
   const [house, setHouse] = useState<HouseRules>({ ...DEFAULT_HOUSE })
@@ -388,6 +398,7 @@ function AppInner() {
       Boolean(warfrontPeer)
     const codemasterUi =
       family === 'codemaster' || codemasterPlay || Boolean(codemasterLocal)
+    const hitstayUi = family === 'hitstay' || hitstayPlay || Boolean(hitstayLocal)
     const hideCanastaChrome =
       rummyUi ||
       trickUi ||
@@ -398,7 +409,8 @@ function AppInner() {
       rowshamboUi ||
       battlefleetUi ||
       warfrontUi ||
-      codemasterUi
+      codemasterUi ||
+      hitstayUi
     return (
       <div className="app-frame" style={{ '--felt': '#0c1f18' } as CSSProperties}>
         <AppChrome
@@ -477,7 +489,9 @@ function AppInner() {
               warfrontLocal ||
               warfrontPeer?.state ||
               codemasterPlay ||
-              codemasterLocal)
+              codemasterLocal ||
+              hitstayPlay ||
+              hitstayLocal)
               ? () => void leaveToMenu(true)
               : undefined
           }
@@ -512,7 +526,8 @@ function AppInner() {
         battlefleetPeer?.state ||
         warfrontLocal ||
         warfrontPeer?.state ||
-        codemasterLocal) &&
+        codemasterLocal ||
+        hitstayLocal) &&
       screen === 'sl'
     )
       setScreen('game')
@@ -538,6 +553,7 @@ function AppInner() {
     warfrontLocal,
     warfrontPeer?.state,
     codemasterLocal,
+    hitstayLocal,
     tick,
   ])
 
@@ -650,6 +666,11 @@ function AppInner() {
     if (!codemasterLocal) return
     return codemasterLocal.onChange(() => setTick((t) => t + 1))
   }, [codemasterLocal])
+
+  useEffect(() => {
+    if (!hitstayLocal) return
+    return hitstayLocal.onChange(() => setTick((t) => t + 1))
+  }, [hitstayLocal])
 
   useEffect(() => {
     if (!rowshamboPeer) return
@@ -837,8 +858,60 @@ function AppInner() {
     battlefleetLocal?.destroy()
     battlefleetPeer?.destroy()
     codemasterLocal?.destroy()
+    hitstayLocal?.destroy()
     setCodemasterLocal(null)
     setCodemasterPlay(false)
+    setHitstayLocal(null)
+    setHitstayPlay(false)
+    if (fam === 'hitstay') {
+      const n = Math.max(2, hitstayPlayerCount)
+      if (tableHud && slBoot?.slCap) {
+        try {
+          await tableClaimSolo(slBoot.slCap, slBoot.uid, slBoot.seat, n)
+        } catch (e) {
+          push(e instanceof Error ? e.message : 'Could not claim table')
+        }
+      }
+      const ctrl = startHitStaySolo(name, n)
+      setLocal(null)
+      setPeer(null)
+      setRummyPeer(null)
+      setRummyLocal(null)
+      setTrickPeer(null)
+      setTrickLocal(null)
+      setIchiPeer(null)
+      setIchiLocal(null)
+      setSkippoPeer(null)
+      setSkippoLocal(null)
+      setPhaseitPeer(null)
+      setPhaseitLocal(null)
+      setYotsyPeer(null)
+      setYotsyLocal(null)
+      setRowshamboPeer(null)
+      setRowshamboLocal(null)
+      setBattlefleetPeer(null)
+      setBattlefleetLocal(null)
+      setWarfrontPeer(null)
+      setWarfrontLocal(null)
+      setCodemasterLocal(null)
+      setHitstayLocal(ctrl)
+      setHitstayError(null)
+      setRummyPlay(false)
+      setTrickPlay(false)
+      setIchiPlay(false)
+      setSkippoPlay(false)
+      setPhaseitPlay(false)
+      setYotsyPlay(false)
+      setRowshamboPlay(false)
+      setBattlefleetPlay(false)
+      setWarfrontPlay(false)
+      setCodemasterPlay(false)
+      setHitstayPlay(true)
+      slMatchKind.current = tableHud ? 'solo' : 'none'
+      setScreen('game')
+      push(`Hit, Stay — ${n} players.`)
+      return
+    }
     if (fam === 'codemaster') {
       const n = codemasterPlayerCount
       if (tableHud && slBoot?.slCap) {
@@ -1340,6 +1413,7 @@ function AppInner() {
     battlefleetLocal?.destroy()
     battlefleetPeer?.destroy()
     codemasterLocal?.destroy()
+    hitstayLocal?.destroy()
     setPeer(null)
     setLocal(null)
     setRummyPeer(null)
@@ -1364,6 +1438,8 @@ function AppInner() {
     setWarfrontPlay(false)
     setCodemasterLocal(null)
     setCodemasterPlay(false)
+    setHitstayLocal(null)
+    setHitstayPlay(false)
     setRummyPlay(false)
     setTrickPlay(false)
     setIchiPlay(false)
@@ -1538,6 +1614,7 @@ function AppInner() {
             family !== 'battlefleet' &&
             family !== 'warfront' &&
             family !== 'codemaster' &&
+            family !== 'hitstay' &&
             loadMatchResume({ uid: slBoot.uid, seat: slBoot.seat, tableId: slBoot.tableId }),
         )}
         ichiVariant={ichiVariant}
@@ -1643,6 +1720,8 @@ function AppInner() {
         onCodemasterPlayerCount={setCodemasterPlayerCount}
         codemasterHouse={codemasterHouse}
         onCodemasterHouse={setCodemasterHouse}
+        hitstayPlayerCount={hitstayPlayerCount}
+        onHitstayPlayerCount={setHitstayPlayerCount}
         onCreatedMp={async (roomCode) => {
           peer?.destroy()
           local?.destroy()
@@ -2427,6 +2506,43 @@ function AppInner() {
           setCoachTips(on)
         }}
       />,
+    )
+  }
+
+  if (hitstayLocal || (hitstayPlay && screen === 'game')) {
+    if (hitstayLocal?.state) {
+      return wrap(
+        <HitStayBoard
+          state={hitstayLocal.state}
+          localUuid={hitstayLocal.localUuid}
+          error={hitstayError}
+          onNewMatch={() => {
+            hitstayLocal.newMatch()
+            setHitstayError(null)
+            setTick((t) => t + 1)
+          }}
+          onLeave={() => void leaveToMenu(true)}
+          onMove={(move) => {
+            const res = hitstayLocal.submit(move)
+            if (!res.ok) setHitstayError(res.error)
+            else setHitstayError(null)
+            setTick((t) => t + 1)
+          }}
+        />,
+      )
+    }
+    return wrap(
+      <div style={{ padding: '1rem' }}>
+        <h2>Hit, Stay</h2>
+        <HitStaySetup
+          playerCount={hitstayPlayerCount}
+          onPlayerCount={setHitstayPlayerCount}
+          onStartSolo={() => {
+            setFamily('hitstay')
+            void startLocal('hitstay')
+          }}
+        />
+      </div>,
     )
   }
 

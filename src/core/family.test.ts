@@ -83,6 +83,14 @@ describe('family lock', () => {
     expect(normalizeFamily('cm')).toBe('codemaster')
   })
 
+  it('recognizes hitstay family', () => {
+    expect(normalizeFamily('hitstay')).toBe('hitstay')
+    expect(resolveTableFamily('hitstay')).toBe('hitstay')
+    expect(familyHintPresent('hitstay')).toBe(true)
+    expect(normalizeFamily('hit-stay')).toBe('hitstay')
+    expect(normalizeFamily('hs')).toBe('hitstay')
+  })
+
   it('detects whether a real family hint exists', () => {
     expect(familyHintPresent(undefined, '')).toBe(false)
     expect(familyHintPresent('rummy')).toBe(true)

@@ -1,0 +1,240 @@
+.hs-root {
+  --hs-felt: #0f172a;
+  --hs-panel: #111827;
+  --hs-gold: #f59e0b;
+  --hs-ink: #f8fafc;
+  --hs-dim: rgba(248, 250, 252, 0.7);
+  --hs-line: rgba(245, 158, 11, 0.35);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.08), transparent 42%),
+    var(--hs-felt);
+  color: var(--hs-ink);
+  font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+  overflow: hidden;
+  flex: 1;
+}
+
+.hs-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.85rem;
+  align-items: center;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--hs-line);
+}
+
+.hs-kicker {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hs-dim);
+}
+
+.hs-limit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 6.4rem;
+  padding: 0.28rem 0.55rem;
+  border: 2px solid var(--hs-gold);
+  border-radius: 4px;
+  background: #1e293b;
+  color: var(--hs-gold);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.hs-pot {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.hs-tracker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--hs-dim);
+}
+
+.hs-tracker span {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  padding: 0.08rem 0.28rem;
+}
+
+.hs-quit {
+  appearance: none;
+  border: 1px solid var(--hs-line);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--hs-dim);
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.hs-opponents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.55rem;
+  padding: 0.7rem 0.85rem 0.3rem;
+  flex: 1;
+  align-content: start;
+}
+
+.hs-seat {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  padding: 0.4rem 0.5rem;
+  background: rgba(15, 23, 42, 0.7);
+}
+
+.hs-seat.is-turn {
+  border-color: var(--hs-gold);
+}
+
+.hs-seat.is-folded,
+.hs-seat.is-out {
+  opacity: 0.5;
+}
+
+.hs-seat-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+}
+
+.hs-badge {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--hs-gold);
+}
+
+.hs-cards {
+  display: flex;
+  gap: 0.28rem;
+  flex-wrap: wrap;
+  margin-top: 0.3rem;
+}
+
+.hs-card {
+  width: 2.9rem;
+  height: 3.9rem;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.hs-card.back {
+  background:
+    repeating-linear-gradient(135deg, #1e293b, #1e293b 6px, #334155 6px, #334155 12px);
+  color: transparent;
+  border-color: #475569;
+}
+
+.hs-card.pub {
+  outline: 2px solid var(--hs-gold);
+}
+
+.hs-card.neg {
+  color: #b91c1c;
+}
+
+.hs-hero {
+  margin-top: auto;
+  padding: 0.55rem 0.7rem 0.75rem;
+  border-top: 1px solid var(--hs-line);
+  background: rgba(2, 6, 23, 0.45);
+}
+
+.hs-hero-cards {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin: 0.35rem 0;
+}
+
+.hs-hero-cards button {
+  appearance: none;
+  padding: 0;
+  border: 2px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.hs-hero-cards button.is-pick {
+  border-color: var(--hs-gold);
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.hs-hero .hs-card {
+  width: 3.4rem;
+  height: 4.6rem;
+  font-size: 1.2rem;
+}
+
+.hs-sum {
+  font-size: 0.85rem;
+}
+
+.hs-sum.is-over {
+  color: #f87171;
+  font-weight: 700;
+}
+
+.hs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.hs-actions button {
+  appearance: none;
+  border: 1px solid var(--hs-line);
+  background: #1e293b;
+  color: var(--hs-ink);
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.hs-actions button.primary {
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  color: #1c1917;
+  font-weight: 800;
+  border-color: #fde68a;
+}
+
+.hs-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.hs-msg {
+  font-size: 0.78rem;
+  color: var(--hs-dim);
+  min-height: 1.1rem;
+}
+
+.hs-end {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}

@@ -12,6 +12,7 @@ export type GameFamily =
   | 'battlefleet'
   | 'warfront'
   | 'codemaster'
+  | 'hitstay'
 
 /** All hub-selectable families (picker order). */
 export const GAME_FAMILIES: GameFamily[] = [
@@ -26,6 +27,7 @@ export const GAME_FAMILIES: GameFamily[] = [
   'battlefleet',
   'warfront',
   'codemaster',
+  'hitstay',
 ]
 
 const FAMILY_ALIASES: Record<string, GameFamily> = {
@@ -58,6 +60,12 @@ const FAMILY_ALIASES: Record<string, GameFamily> = {
   code_master: 'codemaster',
   mastermind: 'codemaster',
   cm: 'codemaster',
+  hitstay: 'hitstay',
+  'hit-stay': 'hitstay',
+  hit_stay: 'hitstay',
+  hitandstay: 'hitstay',
+  'hit-and-stay': 'hitstay',
+  hs: 'hitstay',
 }
 
 function lookupFamily(s: string): GameFamily | null {
@@ -104,6 +112,7 @@ export function familyLabel(family: GameFamily): string {
   if (family === 'battlefleet') return 'Battle Fleet'
   if (family === 'warfront') return 'Warfront'
   if (family === 'codemaster') return 'Code Master'
+  if (family === 'hitstay') return 'Hit, Stay'
   return 'Canasta'
 }
 
@@ -148,6 +157,8 @@ export function familyAdSrc(family: GameFamily): string {
       return `${base}assets/warfront_ad.svg`
       case 'codemaster':
       return `${base}assets/codemaster_ad.svg`
+      case 'hitstay':
+      return `${base}assets/hitstay_ad.svg`
       default:
       return `${base}assets/canasta_ad.jpg`
   }

@@ -21,6 +21,7 @@ import type { WarfrontAlign, WarfrontDifficulty, WarfrontTheater } from '../core
 import { BattleFleetSetup } from './BattleFleetSetup'
 import { WarfrontSetup } from './WarfrontSetup'
 import { CodeMasterSetup } from './CodeMasterSetup'
+import { HitStaySetup } from './HitStaySetup'
 import type { CodeMasterHouse, CodeMasterVariant } from '../core/codemaster/types'
 import { chairsFromOccupants, matchupSentence, type Occupant } from '../core/tableSeating'
 import { HandAndFootHouseFields, HouseRulesPreview } from './HouseFields'
@@ -122,6 +123,8 @@ type Props = {
   onCodemasterPlayerCount: (n: number) => void
   codemasterHouse: CodeMasterHouse
   onCodemasterHouse: (h: CodeMasterHouse) => void
+  hitstayPlayerCount: number
+  onHitstayPlayerCount: (n: number) => void
   onFamily: (family: GameFamily) => void
   partnership: boolean
   onPartnership: (v: boolean) => void
@@ -208,6 +211,8 @@ export function SlTableScreens({
   onCodemasterPlayerCount,
   codemasterHouse,
   onCodemasterHouse,
+  hitstayPlayerCount,
+  onHitstayPlayerCount,
   onFamily,
   partnership,
   onPartnership,
@@ -281,6 +286,7 @@ export function SlTableScreens({
   const isBattlefleetTable = family === 'battlefleet'
   const isWarfrontTable = family === 'warfront'
   const isCodemasterTable = family === 'codemaster'
+  const isHitstayTable = family === 'hitstay'
   const isCanastaTable = family === 'canasta'
 
   const enterTable = async (name: string) => {
@@ -513,7 +519,9 @@ export function SlTableScreens({
                               ? 'Warfront'
                               : isCodemasterTable
                                 ? 'Code Master'
-                                : 'Hand & Foot / Canasta'}
+                                : isHitstayTable
+                                  ? 'Hit, Stay'
+                                  : 'Hand & Foot / Canasta'}
         </h1>
         {isHub && mode === 'idle' ? (
           <button
@@ -564,6 +572,8 @@ export function SlTableScreens({
           <p className="muted">Warfront — theater command. Use All games when idle to switch.</p>
         ) : isCodemasterTable ? (
           <p className="muted">Code Master — crack the code. Use All games when idle to switch.</p>
+        ) : isHitstayTable ? (
+          <p className="muted">Hit, Stay — closest to the limit. Use All games when idle to switch.</p>
         ) : null}
         <label>
           Name
@@ -623,6 +633,14 @@ export function SlTableScreens({
             onVariant={onCodemasterVariant}
             house={codemasterHouse}
             onHouse={onCodemasterHouse}
+            disabled={!canEditRules || seatedBrowser}
+            busy={busy}
+            onStartSolo={() => void onStartSolo()}
+          />
+        ) : isHitstayTable ? (
+          <HitStaySetup
+            playerCount={hitstayPlayerCount}
+            onPlayerCount={onHitstayPlayerCount}
             disabled={!canEditRules || seatedBrowser}
             busy={busy}
             onStartSolo={() => void onStartSolo()}
@@ -972,6 +990,8 @@ export function SlTableScreens({
                       ? 'Solo fills empty seats with bots. Capture depots/ports for PP & VP. Multiplayer: Create room — empty chairs become bots. 2v2 uses opposite seats as partners.'
                     : isCodemasterTable
                       ? 'Solo races the secret code (bots fill extra seats). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
+                    : isHitstayTable
+                      ? 'Solo fills empty seats with bots (2–5). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
                     : isRummyTable
                       ? 'Solo and multiplayer use your player count — empty chairs are computers.'
                       : 'Multiplayer is always four hands. Seating picks teams — empty chairs are computers.'}
@@ -997,7 +1017,8 @@ export function SlTableScreens({
                 !['classic', 'kismet', 'yacht', 'generala'].includes(yotsyVariant)) ||
               (isRowshamboTable &&
                 !rowShamBoVariantOptions().some((o) => o.value === rowshamboVariant && o.ready)) ||
-              isCodemasterTable
+              isCodemasterTable ||
+              isHitstayTable
             }
             onClick={async () => {
               setBusy(true)
@@ -1018,6 +1039,9 @@ export function SlTableScreens({
         ) : null}
         {canCreate && isCodemasterTable ? (
           <p className="muted">Multiplayer rooms for Code Master are not wired yet — use Solo vs Computer.</p>
+        ) : null}
+        {canCreate && isHitstayTable ? (
+          <p className="muted">Multiplayer rooms for Hit, Stay are not wired yet — use Solo vs Computer.</p>
         ) : null}
         {canJoin && table?.roomCode ? (
           <button

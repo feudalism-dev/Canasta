@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <text x="40" y="78" fill="#f59e0b" font-family="Georgia, serif" font-size="48" letter-spacing="4">HIT, STAY</text>
+  <text x="42" y="118" fill="#f8fafc" fill-opacity="0.72" font-family="Segoe UI, sans-serif" font-size="18">Closest to the limit · 2 to 5 players</text>
+  <g transform="translate(48 170)">
+    <rect x="0" y="0" width="70" height="100" rx="6" fill="#e2e8f0"/>
+    <text x="35" y="62" text-anchor="middle" fill="#0f172a" font-size="28" font-family="Segoe UI, sans-serif" font-weight="700">+5</text>
+    <rect x="86" y="0" width="70" height="100" rx="6" fill="#e2e8f0"/>
+    <text x="121" y="62" text-anchor="middle" fill="#b91c1c" font-size="28" font-family="Segoe UI, sans-serif" font-weight="700">-1</text>
+    <rect x="172" y="0" width="70" height="100" rx="6" fill="#1e293b" stroke="#f59e0b" stroke-width="3"/>
+    <text x="207" y="62" text-anchor="middle" fill="#f59e0b" font-size="22" font-family="Segoe UI, sans-serif" font-weight="700">9</text>
+  </g>
+  <text x="48" y="330" fill="#f59e0b" font-family="Segoe UI, sans-serif" font-size="16">LIMIT 5–12 · shortest stack caps the bet</text>
+</svg>
