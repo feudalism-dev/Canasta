@@ -4,29 +4,60 @@ export const GREEDY_MAX_PLAYERS = 4
 export const GREEDY_MIN_PLAYERS = 2
 export const GREEDY_BARRIER = 1000
 export const GREEDY_TARGETS = [5000, 7000, 10000, 15000] as const
+export const GREEDY_ZILCH_LIMIT = 3
 
 export type GreedyConfig = {
   target: number
   barrier: boolean
   fullHouse: boolean
   shortStraight: boolean
+  crazy: boolean
+  amish: boolean
+  zilch: boolean
+  wild: boolean
+  speed: boolean
 }
+
+export type GreedyRule = Exclude<keyof GreedyConfig, 'target'>
+
+export const GREEDY_RULES: { key: GreedyRule; label: string; note: string }[] = [
+  { key: 'barrier', label: 'Initial barrier', note: `Need ${GREEDY_BARRIER.toLocaleString()} in one turn to get on the board.` },
+  { key: 'shortStraight', label: 'Short straight', note: '1–5 or 2–6 scores 900.' },
+  { key: 'fullHouse', label: 'Full house', note: 'Four of a kind plus a pair counts as three pairs.' },
+  { key: 'crazy', label: 'Crazy Dice', note: 'Each die has one crazy face. Keeping it doubles that roll, and more crazy dice add more.' },
+  { key: 'amish', label: 'Amish Dice', note: "Take over the last player's banked points by rolling their leftover dice." },
+  { key: 'zilch', label: 'Zilch', note: 'Three busts in a row reset your score to 0. Add matching dice to an earlier set for 0 points.' },
+  { key: 'wild', label: 'Wild Die', note: 'One face is wild. Choose what number it counts as.' },
+  { key: 'speed', label: 'Speed Play', note: 'The game ends after a set number of rounds. Highest score wins.' },
+]
 
 export const DEFAULT_GREEDY: GreedyConfig = {
   target: 10000,
   barrier: true,
   fullHouse: false,
   shortStraight: false,
+  crazy: false,
+  amish: false,
+  zilch: false,
+  wild: false,
+  speed: false,
 }
 
 export function normalizeGreedyConfig(raw: Partial<GreedyConfig> | undefined): GreedyConfig {
   const target = Number(raw?.target)
-  return {
+  const out: GreedyConfig = {
+    ...DEFAULT_GREEDY,
     target: (GREEDY_TARGETS as readonly number[]).includes(target) ? target : DEFAULT_GREEDY.target,
-    barrier: raw?.barrier == null ? DEFAULT_GREEDY.barrier : Boolean(raw.barrier),
-    fullHouse: Boolean(raw?.fullHouse),
-    shortStraight: Boolean(raw?.shortStraight),
   }
+  for (const { key } of GREEDY_RULES) {
+    const v = raw?.[key]
+    out[key] = v == null ? DEFAULT_GREEDY[key] : Boolean(v)
+  }
+  return out
+}
+
+export function speedRounds(target: number): number {
+  return ({ 5000: 4, 7000: 5, 10000: 8, 15000: 12 } as Record<number, number>)[target] ?? 8
 }
 
 export type GreedyDie = {
@@ -36,6 +67,25 @@ export type GreedyDie = {
   kept: boolean
   /** Picked from the current roll. */
   picked: boolean
+  /** Landed on the wild face: waiting for a value, or already declared. */
+  wild?: 'open' | 'set'
+}
+
+/** The wild face replaces the 1 on the die whose crazy face is 6. */
+export const WILD_DIE_ID = 5
+
+export function isCrazy(d: GreedyDie, config: GreedyConfig): boolean {
+  return config.crazy && d.wild !== 'open' && d.value === d.id + 1
+}
+
+export function crazyScore(points: number, count: number): number {
+  let total = points
+  let mult = 2
+  for (let i = 0; i < count; i++) {
+    total = Math.floor((total * mult) / 50) * 50
+    mult = 1 + (mult - 1) / 2
+  }
+  return total
 }
 
 export type GreedyPlayer = {
@@ -45,6 +95,8 @@ export type GreedyPlayer = {
   isBot: boolean
   score: number
   onBoard: boolean
+  /** Consecutive busts under Zilch rules. */
+  busts: number
 }
 
 export type GreedyPhase = 'ready' | 'pick' | 'bust' | 'over'
@@ -52,8 +104,15 @@ export type GreedyPhase = 'ready' | 'pick' | 'bust' | 'over'
 export type GreedyEvent = {
   seq: number
   playerId: string
-  kind: 'bust' | 'bank' | 'hot' | 'final'
+  kind: 'bust' | 'bank' | 'hot' | 'final' | 'pass' | 'zilch' | 'takeover'
   points: number
+}
+
+export type GreedyOffer = {
+  from: string
+  points: number
+  dice: GreedyDie[]
+  sets: number[]
 }
 
 export type GreedyState = {
@@ -65,9 +124,13 @@ export type GreedyState = {
   dice: GreedyDie[]
   /** Points locked in from earlier rolls this turn. */
   turnScore: number
+  /** Faces kept as three or more earlier this turn (Zilch extensions). */
+  sets: number[]
   rollSeq: number
   /** Player who crossed the target and started the final round. */
   finalBy: string | null
+  /** Amish Dice takeover available to the current player. */
+  offer: GreedyOffer | null
   winners: string[]
   event: GreedyEvent | null
   log: string[]
@@ -78,6 +141,9 @@ export type GreedyMove =
   | { t: 'pick'; id: number }
   | { t: 'best' }
   | { t: 'bank' }
+  | { t: 'pass' }
+  | { t: 'takeover' }
+  | { t: 'wild'; value: number }
   | { t: 'next' }
 
 export type GreedyResult = { ok: true; state: GreedyState } | { ok: false; error: string }
@@ -96,7 +162,7 @@ function kindScore(face: number, n: number): number {
 }
 
 /** Score a set of dice where every die must count. Returns null if any die is wasted. */
-export function scoreDice(values: number[], config: GreedyConfig = DEFAULT_GREEDY): number | null {
+export function scoreDice(values: number[], config: GreedyConfig = DEFAULT_GREEDY, sets: number[] = []): number | null {
   if (values.length === 0) return null
   const c = tally(values)
   let best: number | null = null
@@ -119,17 +185,17 @@ export function scoreDice(values: number[], config: GreedyConfig = DEFAULT_GREED
       for (const f of run) rest.splice(rest.indexOf(f), 1)
       if (rest.length === 0) take(900)
       else {
-        const extra = plainScore(rest)
+        const extra = plainScore(rest, sets)
         if (extra != null) take(900 + extra)
       }
     }
   }
 
-  take(plainScore(values))
+  take(plainScore(values, sets))
   return best
 }
 
-function plainScore(values: number[]): number | null {
+function plainScore(values: number[], sets: number[]): number | null {
   const c = tally(values)
   let total = 0
   for (let f = 1; f <= 6; f++) {
@@ -138,34 +204,66 @@ function plainScore(values: number[]): number | null {
     if (n >= 3) total += kindScore(f, n)
     else if (f === 1) total += 100 * n
     else if (f === 5) total += 50 * n
-    else return null
+    else if (!sets.includes(f)) return null
   }
   return total
 }
 
+/** Score a set of physical dice, including crazy and Zilch rules. */
+export function scoreSet(dice: GreedyDie[], config: GreedyConfig, sets: number[] = []): number | null {
+  if (dice.some((d) => d.wild === 'open')) return null
+  const base = scoreDice(
+    dice.map((d) => d.value),
+    config,
+    config.zilch ? sets : [],
+  )
+  if (base == null) return null
+  return crazyScore(base, dice.filter((d) => isCrazy(d, config)).length)
+}
+
 /** Highest-scoring valid subset of the given dice. */
-export function bestPick(dice: GreedyDie[], config: GreedyConfig): { ids: number[]; points: number } {
+export function bestPick(
+  dice: GreedyDie[],
+  config: GreedyConfig,
+  sets: number[] = [],
+): { ids: number[]; points: number } {
   let ids: number[] = []
-  let points = 0
+  let points = -1
   const n = dice.length
   for (let mask = 1; mask < 1 << n; mask++) {
     const set = dice.filter((_, i) => mask & (1 << i))
-    const s = scoreDice(set.map((d) => d.value), config)
+    const s = scoreSet(set, config, sets)
     if (s != null && (s > points || (s === points && set.length < ids.length))) {
       points = s
       ids = set.map((d) => d.id)
     }
   }
-  return { ids, points }
+  return { ids, points: Math.max(0, points) }
 }
 
 export function liveDice(state: GreedyState): GreedyDie[] {
   return state.dice.filter((d) => !d.kept)
 }
 
+export function openWild(state: GreedyState): GreedyDie | undefined {
+  return state.dice.find((d) => !d.kept && d.wild === 'open')
+}
+
+/** Best value to give an open wild die. */
+export function bestWild(state: GreedyState): { value: number; ids: number[]; points: number } {
+  let top = { value: 1, ids: [] as number[], points: -1 }
+  const live = liveDice(state)
+  for (let v = 1; v <= 6; v++) {
+    const trial = live.map((d) => (d.wild === 'open' ? { ...d, value: v, wild: 'set' as const } : d))
+    const pick = bestPick(trial, state.config, state.sets)
+    if (pick.ids.length && pick.points > top.points) top = { value: v, ...pick }
+  }
+  return { ...top, points: Math.max(0, top.points) }
+}
+
 export function pickedPoints(state: GreedyState): number | null {
   const picked = state.dice.filter((d) => d.picked)
-  return picked.length ? scoreDice(picked.map((d) => d.value), state.config) : null
+  return picked.length ? scoreSet(picked, state.config, state.sets) : null
 }
 
 export function pendingScore(state: GreedyState): number {
@@ -175,6 +273,7 @@ export function pendingScore(state: GreedyState): number {
 /** Why the current player cannot bank, or null if they can. */
 export function bankBlock(state: GreedyState): string | null {
   if (state.phase !== 'pick') return 'Roll first.'
+  if (openWild(state)) return 'Choose a value for the wild die first.'
   const pts = pickedPoints(state)
   if (pts == null) return 'Pick scoring dice first.'
   const me = state.players[state.current]!
@@ -198,7 +297,12 @@ export function createGreedy(
   config: Partial<GreedyConfig> = DEFAULT_GREEDY,
 ): GreedyState {
   const cfg = normalizeGreedyConfig(config)
-  const players = roster.slice(0, GREEDY_MAX_PLAYERS).map((r) => ({ ...r, score: 0, onBoard: !cfg.barrier }))
+  const players = roster
+    .slice(0, GREEDY_MAX_PLAYERS)
+    .map((r) => ({ ...r, score: 0, onBoard: !cfg.barrier, busts: 0 }))
+  const goal = cfg.speed
+    ? `Speed Play: highest score after ${speedRounds(cfg.target)} rounds wins.`
+    : `First to ${cfg.target.toLocaleString()} starts the final round.`
   return {
     config: cfg,
     players,
@@ -207,11 +311,13 @@ export function createGreedy(
     phase: 'ready',
     dice: freshDice(),
     turnScore: 0,
+    sets: [],
     rollSeq: 0,
     finalBy: null,
+    offer: null,
     winners: [],
     event: null,
-    log: [`First to ${cfg.target.toLocaleString()} starts the final round. First up: ${players[0]!.name}.`],
+    log: [`${goal} First up: ${players[0]!.name}.`],
   }
 }
 
@@ -227,25 +333,81 @@ function finish(s: GreedyState) {
   const top = Math.max(...s.players.map((p) => p.score))
   s.winners = s.players.filter((p) => p.score === top).map((p) => p.id)
   s.phase = 'over'
+  s.offer = null
 }
 
-function nextTurn(s: GreedyState) {
+function nextTurn(s: GreedyState, offer: GreedyOffer | null = null) {
   const next = (s.current + 1) % s.players.length
   if (s.finalBy && s.players[next]!.id === s.finalBy) {
     finish(s)
     return
   }
-  if (next === 0) s.round += 1
+  if (next === 0) {
+    if (s.config.speed && s.round >= speedRounds(s.config.target)) {
+      finish(s)
+      return
+    }
+    s.round += 1
+  }
   s.current = next
   s.phase = 'ready'
   s.dice = freshDice()
   s.turnScore = 0
+  s.sets = []
+  s.offer = offer
+}
+
+function lockPicked(s: GreedyState) {
+  const picked = s.dice.filter((d) => d.picked)
+  const c = tally(picked.map((d) => d.value))
+  for (let f = 1; f <= 6; f++) if (c[f]! >= 3 && !s.sets.includes(f)) s.sets.push(f)
+  for (const d of picked) {
+    d.kept = true
+    d.picked = false
+  }
+}
+
+function rollLive(s: GreedyState, rng: Rng) {
+  const me = s.players[s.current]!
+  for (const d of s.dice) {
+    if (d.kept) continue
+    d.value = 1 + Math.floor(rng() * 6)
+    delete d.wild
+    if (s.config.wild && d.id === WILD_DIE_ID && d.value === 1) d.wild = 'open'
+  }
+  s.rollSeq += 1
+  const found = openWild(s) ? bestWild(s) : bestPick(liveDice(s), s.config, s.sets)
+  if (found.ids.length) {
+    s.phase = 'pick'
+    return
+  }
+  s.phase = 'bust'
+  emit(s, 'bust', s.turnScore)
+  note(s, `${me.name} busted${s.turnScore ? ` and lost ${s.turnScore.toLocaleString()}` : ''}.`)
+  if (!s.config.zilch) return
+  me.busts += 1
+  if (me.busts >= GREEDY_ZILCH_LIMIT) {
+    emit(s, 'zilch', me.score)
+    note(s, `Zilch! ${me.name} busted three times in a row and dropped to 0.`)
+    me.score = 0
+    me.busts = 0
+  } else if (me.busts === GREEDY_ZILCH_LIMIT - 1) {
+    note(s, `Warning: one more bust and ${me.name} drops to 0.`)
+  }
+}
+
+function declareWild(s: GreedyState, value: number) {
+  const d = openWild(s)!
+  d.value = value
+  d.wild = 'set'
+  d.picked = bestPick(liveDice(s), s.config, s.sets).ids.includes(d.id)
 }
 
 export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng = Math.random): GreedyResult {
   if (state.phase === 'over') return { ok: false, error: 'The match is over.' }
   const s: GreedyState = structuredClone(state)
   const me = s.players[s.current]!
+  const wild = openWild(s)
 
   if (move.t === 'next') {
     if (s.phase !== 'bust') return { ok: false, error: 'Nothing to pass.' }
@@ -253,8 +415,18 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
     return { ok: true, state: s }
   }
 
+  if (move.t === 'wild') {
+    if (s.phase !== 'pick' || !wild) return { ok: false, error: 'There is no wild die to set.' }
+    if (!Number.isInteger(move.value) || move.value < 1 || move.value > 6) {
+      return { ok: false, error: 'Choose a value from 1 to 6.' }
+    }
+    declareWild(s, move.value)
+    return { ok: true, state: s }
+  }
+
   if (move.t === 'pick') {
     if (s.phase !== 'pick') return { ok: false, error: 'Roll first.' }
+    if (wild) return { ok: false, error: 'Choose a value for the wild die first.' }
     const d = s.dice.find((x) => x.id === move.id)
     if (!d || d.kept) return { ok: false, error: 'That die is already kept.' }
     d.picked = !d.picked
@@ -263,38 +435,50 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
 
   if (move.t === 'best') {
     if (s.phase !== 'pick') return { ok: false, error: 'Roll first.' }
-    const ids = new Set(bestPick(liveDice(s), s.config).ids)
+    if (wild) declareWild(s, bestWild(s).value)
+    const ids = new Set(bestPick(liveDice(s), s.config, s.sets).ids)
     for (const d of s.dice) if (!d.kept) d.picked = ids.has(d.id)
+    return { ok: true, state: s }
+  }
+
+  if (move.t === 'pass') {
+    if (s.phase !== 'ready') return { ok: false, error: 'You can only pass before rolling.' }
+    emit(s, 'pass', 0)
+    note(s, `${me.name} passed.`)
+    nextTurn(s)
+    return { ok: true, state: s }
+  }
+
+  if (move.t === 'takeover') {
+    const offer = s.offer
+    if (s.phase !== 'ready' || !offer) return { ok: false, error: 'There is no roll to take over.' }
+    s.dice = offer.dice
+    s.turnScore = offer.points
+    s.sets = offer.sets
+    s.offer = null
+    emit(s, 'takeover', offer.points)
+    note(s, `${me.name} took over ${offer.points.toLocaleString()} points.`)
+    rollLive(s, rng)
     return { ok: true, state: s }
   }
 
   if (move.t === 'roll') {
     if (s.phase === 'bust') return { ok: false, error: 'That turn is over.' }
+    if (wild) return { ok: false, error: 'Choose a value for the wild die first.' }
+    s.offer = null
     if (s.phase === 'pick') {
       const pts = pickedPoints(s)
       if (pts == null) return { ok: false, error: 'Pick at least one scoring die before rolling again.' }
       s.turnScore += pts
-      for (const d of s.dice) {
-        if (d.picked) {
-          d.kept = true
-          d.picked = false
-        }
-      }
+      lockPicked(s)
       if (s.dice.every((d) => d.kept)) {
         s.dice = freshDice()
+        s.sets = []
         emit(s, 'hot', s.turnScore)
         note(s, `Hot dice for ${me.name}: all six roll again.`)
       }
     }
-    for (const d of s.dice) if (!d.kept) d.value = 1 + Math.floor(rng() * 6)
-    s.rollSeq += 1
-    if (bestPick(liveDice(s), s.config).points === 0) {
-      s.phase = 'bust'
-      emit(s, 'bust', s.turnScore)
-      note(s, `${me.name} busted${s.turnScore ? ` and lost ${s.turnScore.toLocaleString()}` : ''}.`)
-    } else {
-      s.phase = 'pick'
-    }
+    rollLive(s, rng)
     return { ok: true, state: s }
   }
 
@@ -304,14 +488,20 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
     const total = pendingScore(s)
     me.score += total
     me.onBoard = true
+    me.busts = 0
     emit(s, 'bank', total)
     note(s, `${me.name} banked ${total.toLocaleString()} for ${me.score.toLocaleString()}.`)
-    if (!s.finalBy && me.score >= s.config.target) {
+    if (!s.config.speed && !s.finalBy && me.score >= s.config.target) {
       s.finalBy = me.id
       emit(s, 'final', me.score)
       note(s, `${me.name} reached ${s.config.target.toLocaleString()}. Everyone else gets one last turn.`)
     }
-    nextTurn(s)
+    lockPicked(s)
+    const offer =
+      s.config.amish && s.dice.some((d) => !d.kept)
+        ? { from: me.id, points: total, dice: s.dice, sets: s.sets }
+        : null
+    nextTurn(s, offer)
     return { ok: true, state: s }
   }
 
@@ -320,17 +510,26 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
 
 /** Simple push-your-luck policy. */
 export function greedyBotMove(state: GreedyState): GreedyMove {
-  if (state.phase === 'ready') return { t: 'roll' }
+  if (state.phase === 'ready') {
+    const offer = state.offer
+    if (offer) {
+      const left = offer.dice.filter((d) => !d.kept).length
+      const worth = [0, 1500, 900, 500, 300, 200][left] ?? Infinity
+      if (offer.points >= worth) return { t: 'takeover' }
+    }
+    return { t: 'roll' }
+  }
   if (state.phase === 'bust') return { t: 'next' }
+  if (openWild(state)) return { t: 'wild', value: bestWild(state).value }
   const live = liveDice(state)
-  const best = bestPick(live, state.config)
+  const best = bestPick(live, state.config, state.sets)
   let ids = best.ids
   // Leave a lone 5 behind when it keeps more dice in play.
   const picked = live.filter((d) => ids.includes(d.id))
   const fives = picked.filter((d) => d.value === 5)
   if (fives.length === 1 && picked.length > 1 && live.length - picked.length <= 2 && picked.length < live.length) {
     const without = picked.filter((d) => d.id !== fives[0]!.id)
-    if (scoreDice(without.map((d) => d.value), state.config) === best.points - 50) ids = without.map((d) => d.id)
+    if (scoreSet(without, state.config, state.sets) === best.points - 50) ids = without.map((d) => d.id)
   }
   const want = new Set(ids)
   const toggle = live.find((d) => d.picked !== want.has(d.id))
@@ -339,9 +538,11 @@ export function greedyBotMove(state: GreedyState): GreedyMove {
   const total = pendingScore(state)
   const left = live.length - ids.length
   if (bankBlock(state)) return { t: 'roll' }
-  if (left === 0) return total >= 2500 ? { t: 'bank' } : { t: 'roll' }
+  if (left === 0) return total >= 2500 || state.config.amish ? { t: 'bank' } : { t: 'roll' }
   const me = state.players[state.current]!
-  if (state.finalBy || me.score + total >= state.config.target) return { t: 'bank' }
-  const limit = [0, 300, 400, 600, 1000, 1500][left] ?? 1000
+  if (state.finalBy || (!state.config.speed && me.score + total >= state.config.target)) return { t: 'bank' }
+  if (state.config.zilch && me.busts >= GREEDY_ZILCH_LIMIT - 1 && me.score > 0) return { t: 'bank' }
+  const scale = state.config.crazy ? 1.6 : 1
+  const limit = ([0, 300, 400, 600, 1000, 1500][left] ?? 1000) * scale
   return total >= limit ? { t: 'bank' } : { t: 'roll' }
 }

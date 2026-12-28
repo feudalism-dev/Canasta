@@ -3,7 +3,9 @@ import {
   applyGreedyMove,
   bankBlock,
   bestPick,
+  crazyScore,
   createGreedy,
+  pickedPoints,
   DEFAULT_GREEDY,
   greedyBotMove,
   scoreDice,
@@ -86,6 +88,83 @@ describe('greedy turns', () => {
   it('bots finish a match', () => {
     const rng = mulberry32(7)
     let s = createGreedy(roster.map((r) => ({ ...r, isBot: true })))
+    for (let i = 0; i < 20000 && s.phase !== 'over'; i++) {
+      const r = applyGreedyMove(s, greedyBotMove(s), rng)
+      if (!r.ok) throw new Error(r.error)
+      s = r.state
+    }
+    expect(s.phase).toBe('over')
+  })
+
+  it('multiplies with crazy dice', () => {
+    expect(crazyScore(1800, 6)).toBe(8250)
+    let s = step(createGreedy(roster, { crazy: true }), { t: 'roll' }, [1, 3, 3, 4, 6, 2])
+    s = step(s, { t: 'best' })
+    expect(pickedPoints(s)).toBe(200)
+  })
+
+  it('offers an Amish takeover unless all six dice scored', () => {
+    let s = createGreedy(roster, { amish: true, barrier: false })
+    s = step(s, { t: 'roll' }, [2, 2, 2, 3, 4, 6])
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'bank' })
+    expect(s.offer?.points).toBe(200)
+    s = step(s, { t: 'takeover' }, [5, 3, 4])
+    expect(s.turnScore).toBe(200)
+    expect(s.dice.filter((d) => d.kept)).toHaveLength(3)
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'bank' })
+    expect(s.players[1]!.score).toBe(250)
+    expect(s.offer?.points).toBe(250)
+
+    s = step(s, { t: 'roll' }, [1, 2, 3, 4, 5, 6])
+    expect(s.turnScore).toBe(0)
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'bank' })
+    expect(s.offer).toBeNull()
+  })
+
+  it('resets the score on a third Zilch bust and allows extensions', () => {
+    let s = createGreedy(roster, { zilch: true, barrier: false })
+    s.players[0]!.score = 900
+    s.players[0]!.busts = 2
+    s = step(s, { t: 'roll' }, [2, 3, 4, 6, 6, 2])
+    expect(s.event?.kind).toBe('zilch')
+    expect(s.players[0]!.score).toBe(0)
+    s = step(s, { t: 'next' })
+    s = step(s, { t: 'roll' }, [4, 4, 4, 2, 3, 6])
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'roll' }, [4, 2, 3])
+    expect(s.phase).toBe('pick')
+    s = step(s, { t: 'best' })
+    expect(pickedPoints(s)).toBe(0)
+    s = step(s, { t: 'bank' })
+    expect(s.players[1]!.score).toBe(400)
+  })
+
+  it('asks for a wild die value', () => {
+    let s = step(createGreedy(roster, { wild: true }), { t: 'roll' }, [3, 3, 2, 4, 6, 1])
+    expect(s.phase).toBe('pick')
+    expect(applyGreedyMove(s, { t: 'roll' }).ok).toBe(false)
+    s = step(s, { t: 'wild', value: 3 })
+    expect(s.dice[5]!.picked).toBe(true)
+    s = step(s, { t: 'best' })
+    expect(pickedPoints(s)).toBe(300)
+  })
+
+  it('ends Speed Play after the set rounds and allows passing', () => {
+    let s = createGreedy(roster, { speed: true, target: 5000 })
+    for (let i = 0; i < 8; i++) s = step(s, { t: 'pass' })
+    expect(s.phase).toBe('over')
+    expect(s.round).toBe(4)
+  })
+
+  it('bots finish with every variant on', () => {
+    const rng = mulberry32(11)
+    let s = createGreedy(
+      roster.map((r) => ({ ...r, isBot: true })),
+      { crazy: true, amish: true, zilch: true, wild: true, fullHouse: true, shortStraight: true },
+    )
     for (let i = 0; i < 20000 && s.phase !== 'over'; i++) {
       const r = applyGreedyMove(s, greedyBotMove(s), rng)
       if (!r.ok) throw new Error(r.error)

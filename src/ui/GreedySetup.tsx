@@ -1,4 +1,10 @@
-import { GREEDY_BARRIER, GREEDY_MAX_PLAYERS, GREEDY_TARGETS, type GreedyConfig } from '../core/greedy/engine'
+import {
+  GREEDY_MAX_PLAYERS,
+  GREEDY_RULES,
+  GREEDY_TARGETS,
+  speedRounds,
+  type GreedyConfig,
+} from '../core/greedy/engine'
 import { clampGreedyBots, maxGreedyBots } from '../core/greedy/roster'
 import '../styles/greedy.css'
 
@@ -16,23 +22,12 @@ export function GreedySetup({ config, onConfig, playerCount, onPlayerCount, mult
   const humans = multiplayer?.humans ?? 0
   const bots = multiplayer ? clampGreedyBots(multiplayer.bots, humans) : 0
   const maxBots = maxGreedyBots(humans)
-  const toggle = (key: 'barrier' | 'fullHouse' | 'shortStraight', label: string) => (
-    <label className="gr-check">
-      <input
-        type="checkbox"
-        checked={config[key]}
-        disabled={disabled}
-        onChange={(e) => onConfig({ ...config, [key]: e.target.checked })}
-      />
-      {label}
-    </label>
-  )
   return (
     <div className="gr-setup">
       <h2>Greedy</h2>
       <p>Roll six dice, keep your scoring dice, and decide when to bank before you bust.</p>
       <div className="gr-field" role="group" aria-labelledby="gr-target">
-        <span id="gr-target">Target score</span>
+        <span id="gr-target">{config.speed ? 'Game length' : 'Target score'}</span>
         <div className="gr-choices">
           {GREEDY_TARGETS.map((t) => (
             <button
@@ -42,7 +37,7 @@ export function GreedySetup({ config, onConfig, playerCount, onPlayerCount, mult
               disabled={disabled}
               onClick={() => onConfig({ ...config, target: t })}
             >
-              {t.toLocaleString()}
+              {config.speed ? `${speedRounds(t)} rounds` : t.toLocaleString()}
             </button>
           ))}
         </div>
@@ -86,11 +81,23 @@ export function GreedySetup({ config, onConfig, playerCount, onPlayerCount, mult
           </div>
         </div>
       )}
-      <div className="gr-checks">
-        {toggle('barrier', `Need ${GREEDY_BARRIER.toLocaleString()} to get on the board`)}
-        {toggle('fullHouse', 'Full house counts as three pairs')}
-        {toggle('shortStraight', 'Short straight scores 900')}
-      </div>
+      <fieldset className="gr-rules">
+        <legend>Rules and variants</legend>
+        {GREEDY_RULES.map((r) => (
+          <label key={r.key} className={`gr-check${config[r.key] ? ' is-on' : ''}`}>
+            <input
+              type="checkbox"
+              checked={config[r.key]}
+              disabled={disabled}
+              onChange={(e) => onConfig({ ...config, [r.key]: e.target.checked })}
+            />
+            <span>
+              <b>{r.label}</b>
+              <small>{r.note}</small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       {onStartSolo ? (
         <button type="button" className="gr-start" disabled={disabled} onClick={onStartSolo}>
           Start Greedy

@@ -195,7 +195,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(15em, 0.36fr);
+  grid-template-columns: minmax(0, 1fr) minmax(16.5em, 0.38fr);
   gap: 1.1em;
   padding: 1em 1.1em;
 }
@@ -545,9 +545,15 @@ button.gr-die.is-picked:hover {
 
 .gr-side {
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 0.9em;
+  gap: 0.7em;
+}
+
+.gr-sheet,
+.gr-active {
+  flex: none;
 }
 
 .gr-side h3 {
@@ -579,7 +585,7 @@ button.gr-die.is-picked:hover {
 .gr-sheet dt,
 .gr-sheet dd {
   margin: 0;
-  padding: 0.38em 0;
+  padding: 0.28em 0;
   border-bottom: 1px solid #d3bd96;
 }
 
@@ -690,12 +696,88 @@ button.gr-die.is-picked:hover {
   font-weight: 800;
 }
 
+/* Variants */
+.gr-die.is-crazy {
+  background: linear-gradient(145deg, #e9d8ff, #b48cf0 75%, #8e5fd6);
+  color: #2a0f4a;
+}
+
+.gr-die.is-crazy.is-picked,
+button.gr-die.is-crazy.is-picked:hover {
+  background: linear-gradient(145deg, #f3e8ff, #c6a2ff 70%, #a070e8);
+}
+
+.gr-die.is-crazy.is-kept {
+  background: linear-gradient(145deg, #3a2a20, #1e140e);
+  color: #d2b4ff;
+}
+
+.gr-die.is-wild {
+  background: linear-gradient(145deg, #d8f4ff, #7fd0f0 75%, #4aa9d6);
+  color: #0b2c40;
+}
+
+.gr-wildface {
+  font-size: 2.6em;
+  line-height: 1;
+}
+
+.gr-die.is-offer {
+  opacity: 0.55;
+}
+
+.gr-tag.is-crazy {
+  color: #d2b4ff;
+}
+
+.gr-wildpick {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 4.4em));
+  justify-content: center;
+  gap: 0.7em;
+  padding: 0.4em 0;
+}
+
+.gr-busts {
+  font-style: normal;
+  color: #ffb3a6;
+}
+
+.gr-busts.is-danger {
+  color: #ff8a78;
+  font-weight: 900;
+}
+
+.gr-active {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+}
+
+.gr-active li {
+  padding: 0.2em 0.65em;
+  border-radius: 999px;
+  border: 1px solid rgba(236, 185, 76, 0.5);
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--gr-gold-2);
+}
+
+.gr-help div {
+  max-height: 75vh;
+  overflow: auto;
+}
+
 /* Setup */
 .gr-setup {
   box-sizing: border-box;
   display: grid;
   gap: 0.8rem;
-  width: min(32rem, 100%);
+  width: min(36rem, 100%);
   padding: 1.1rem 1.2rem;
   background: rgba(52, 16, 22, 0.95);
   border: 1px solid rgba(236, 185, 76, 0.45);
@@ -770,26 +852,62 @@ button.gr-die.is-picked:hover {
   opacity: 0.85;
 }
 
-.gr-checks {
+.gr-rules {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
   display: grid;
-  gap: 0.45rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.gr-rules legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+  font-size: 0.92rem;
 }
 
 .gr-setup .gr-check {
   display: flex;
   flex-direction: row;
-  align-items: center;
-  gap: 0.55rem;
+  align-items: flex-start;
+  gap: 0.5rem;
   margin: 0;
-  font-size: 0.92rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid rgba(236, 185, 76, 0.25);
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 0.9rem;
   cursor: pointer;
 }
 
+.gr-setup .gr-check.is-on {
+  border-color: #ecb94c;
+  background: rgba(236, 185, 76, 0.12);
+}
+
+.gr-check span {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.gr-check small {
+  font-size: 0.76rem;
+  line-height: 1.3;
+  color: #e0c9bd;
+}
+
 .gr-check input {
-  width: 1.15rem;
-  height: 1.15rem;
-  margin: 0;
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0.1rem 0 0;
   accent-color: #ecb94c;
+}
+
+.gr-check:has(input:disabled) {
+  cursor: default;
 }
 
 .gr-setup-wrap {
@@ -798,7 +916,7 @@ button.gr-die.is-picked:hover {
   width: 100%;
   box-sizing: border-box;
   display: grid;
-  place-items: center;
+  place-items: safe center;
   padding: 1.2rem;
   overflow: auto;
   background: radial-gradient(ellipse at 50% 40%, #5a1a22 0%, #341016 50%, #170609 100%);
@@ -845,6 +963,12 @@ button.gr-die.is-picked:hover {
     grid-template-columns: 1fr;
     flex: none;
   }
+  .gr-side {
+    overflow: visible;
+  }
+  .gr-wildpick {
+    gap: 0.4em;
+  }
   .gr-dice {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.6em;
@@ -872,8 +996,8 @@ button.gr-die.is-picked:hover {
   }
   .gr-sheet dt,
   .gr-sheet dd {
-    padding-top: 0.25em;
-    padding-bottom: 0.25em;
+    padding-top: 0.15em;
+    padding-bottom: 0.15em;
   }
 }
 

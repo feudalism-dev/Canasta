@@ -38,7 +38,7 @@ function runner(get: () => GreedyState | null, set: (s: GreedyState) => void) {
     const bot = s.players[s.current]!.isBot
     if (!bot && s.phase !== 'bust') return
     const move = greedyBotMove(s)
-    const wait = s.phase === 'bust' ? BUST_MS : move.t === 'pick' ? 450 : 1300
+    const wait = s.phase === 'bust' ? BUST_MS : move.t === 'pick' || move.t === 'wild' ? 450 : 1300
     timer = setTimeout(() => {
       timer = null
       const cur = get()
