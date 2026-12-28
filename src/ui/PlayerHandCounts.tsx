@@ -5,40 +5,38 @@ type Props = {
   localIndex: number
 }
 
-function shortName(displayName: string, isYou: boolean): string {
-  if (isYou) return 'You'
-  const trimmed = displayName.trim()
-  if (trimmed.length <= 10) return trimmed
-  return `${trimmed.slice(0, 9)}…`
-}
-
 export function PlayerHandCounts({ state, localIndex }: Props) {
   const myTeam = state.players[localIndex]!.team
   const showFoot = state.config.footSize > 0
+  const live = state.phase !== 'roundEnd' && state.phase !== 'matchEnd'
 
   return (
-    <div className="hand-count-strip" aria-label="Cards in hand for each player">
+    <ol className="hand-count-strip" aria-label="Players">
       {state.players.map((p, i) => {
         const isYou = i === localIndex
-        const isTurn = state.currentPlayer === i
-        const isPartner = !isYou && p.team === myTeam
+        const isTurn = live && state.currentPlayer === i
+        const ours = p.team === myTeam
+        const role = isYou ? 'Your team' : ours ? 'Partner' : 'Opponent'
         return (
-          <div
+          <li
             key={p.seat}
-            className={`hand-count-chip ${isTurn ? 'is-turn' : ''} ${isYou ? 'is-you' : ''} ${isPartner ? 'is-partner' : ''}`}
+            className={`hand-count-chip ${isTurn ? 'is-turn' : ''} ${ours ? 'is-ours' : 'is-theirs'}`}
           >
-            <span className="hand-count-label">
-              P{p.seat + 1} · {shortName(p.displayName, isYou)}
+            <span className="hand-count-who">
+              <span className="hand-count-label">{isYou ? 'You' : p.displayName}</span>
+              <span className="hand-count-sub">
+                {isTurn ? <b className="turn-pill">Turn</b> : null}
+                {role}
+                {showFoot ? ` · ${p.footPickedUp ? 'Foot open' : 'Foot sealed'}` : ''}
+              </span>
             </span>
-            <strong className="hand-count-num" aria-label={`${p.hand.length} cards in hand`}>
-              {p.hand.length}
-            </strong>
-            <span className="hand-count-sub">
-              {showFoot ? (p.footPickedUp ? 'Foot open' : 'Foot sealed') : 'in hand'}
+            <span className="hand-count-cards" aria-label={`${p.hand.length} cards in hand`}>
+              <strong className="hand-count-num">{p.hand.length}</strong>
+              <small>cards</small>
             </span>
-          </div>
+          </li>
         )
       })}
-    </div>
+    </ol>
   )
 }

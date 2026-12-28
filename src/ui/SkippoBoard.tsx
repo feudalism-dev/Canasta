@@ -9,6 +9,7 @@ import {
   CardSlot,
   HandSlot,
   Loading,
+  RecentLog,
   ResultPanel,
   Seat,
   TableCard,
@@ -349,6 +350,12 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
                   : `${p.stock.length} left in stock`
               }
             >
+              {!over && pi === localIndex && top ? (
+                <span className="sk-seat-cards">
+                  <SkippoCardFace card={top} size="sm" title={`Your stock top ${cardName(top)}`} />
+                  <span className="sk-seat-note">Your stock top</span>
+                </span>
+              ) : null}
               {!over && pi !== localIndex ? (
                 <span className="sk-seat-cards">
                   {top ? <SkippoCardFace card={top} size="sm" title={`Stock top ${cardName(top)}`} /> : null}
@@ -373,6 +380,13 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
       <section className="pt-table" aria-label="Building piles">
         {over ? (
           <ResultPanel
+            kicker={matchOver ? 'Match winner' : `Hand ${state.round} complete`}
+            standings={ranked.map((p) => ({
+              id: p.id,
+              name: seatName(p.name, p.id === you.id),
+              value: `${p.score}${playTo != null ? ` / ${playTo}` : ''}`,
+              lead: p.id === state.winnerId || (winnerPartner != null && state.players[winnerPartner]?.id === p.id),
+            }))}
             title={
               matchOver
                 ? `${winner?.name ?? 'Someone'} wins the match`
@@ -412,10 +426,12 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
                   ? () => submitPlay(sel.source, sel.cardId, idx, sel.discardIndex)
                   : undefined
                 const aria = `Building pile ${bi + 1}, needs ${b.next}`
+                const open = canInteract && !discarding && !sel && legal.some((p) => p.builder === idx)
                 return (
-                  <div key={bi} className="sk-builder">
+                  <div key={bi} className={`sk-builder${open ? ' is-open' : ''}`}>
                     <span className="sk-need">Needs {b.next}</span>
                     {top ? (
+                      <span key={top.id} className="pt-drop">
                       <SkippoCardFace
                         card={top}
                         size="lg"
@@ -424,6 +440,7 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
                         title={aria}
                         badge={top.rank == null ? `as ${b.next - 1}` : undefined}
                       />
+                      </span>
                     ) : (
                       <CardSlot size="lg" label="1" aria={aria} onClick={onClick} />
                     )}
@@ -434,6 +451,7 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
                 )
               })}
             </div>
+            <RecentLog lines={state.log} skip={lastLog} />
           </>
         )}
       </section>
@@ -468,7 +486,7 @@ export function SkippoBoard({ yourName, variant, playerCount = 4, onExit, contro
         ) : null}
 
         <div className="sk-own">
-          <div className="sk-group">
+          <div className="sk-group sk-stock">
             <span className="pt-label">Stock · {you.stock.length} left</span>
             {myStockTop ? (
               (() => {

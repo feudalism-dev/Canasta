@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { isWild, rankLabel } from '../core/cards'
 import { peekDiscard, pileIsStopped, planPileTake } from '../core/rules'
+import { stockDrawCount } from '../core/sambaRules'
 import type { MatchState } from '../core/types'
 import { CardView } from './CardView'
 import { assets } from './assets'
@@ -25,10 +26,10 @@ export function Piles({ state, localIndex, selectedIds, onDraw, onTakePile }: Pr
 
   return (
     <div className="piles">
-      <button type="button" className="pile-slot" onClick={onDraw} disabled={!myDraw}>
+      <button type="button" className={`pile-slot ${myDraw ? 'is-ready' : ''}`} onClick={onDraw} disabled={!myDraw}>
         <span className="pile-label">Stock · {state.stock.length}</span>
         <CardView facedown size="lg" />
-        {myDraw ? <span className="preview">Draw</span> : null}
+        <span className="preview">{myDraw ? `Draw ${stockDrawCount(state.config, state.stock.length)}` : ''}</span>
       </button>
       <button
         type="button"
@@ -53,15 +54,15 @@ export function Piles({ state, localIndex, selectedIds, onDraw, onTakePile }: Pr
         ) : (
           <div className="pile-empty">Empty</div>
         )}
-        {myDraw && top && !stopped ? (
-          <span className="preview">
-            {canTake
+        <span className={`preview ${canTake ? '' : 'is-quiet'}`}>
+          {myDraw && top && !stopped
+            ? canTake
               ? `Take ${state.discard.length} · ${rankLabel(top.rank)}s`
               : freeze
                 ? `Frozen ${rankLabel(top.rank)} — click for why`
-                : `Click to take if legal`}
-          </span>
-        ) : null}
+                : 'Tap to try taking the pile'
+            : ''}
+        </span>
       </button>
       {state.config.footSize > 0 ? (
         <div className="pile-slot foot">
@@ -74,6 +75,7 @@ export function Piles({ state, localIndex, selectedIds, onDraw, onTakePile }: Pr
               <img src={assets.cardBack} alt="" className="sr-only" />
             </motion.div>
           )}
+          <span className="preview is-quiet">{me.footPickedUp ? '' : 'Opens when your Hand is empty'}</span>
         </div>
       ) : null}
     </div>

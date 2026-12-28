@@ -11,6 +11,7 @@ import { MeldTray } from './MeldTray'
 import { Piles } from './Piles'
 import { PlayerHandCounts } from './PlayerHandCounts'
 import { RankHand } from './RankHand'
+import '../styles/canasta.css'
 
 export type DisconnectWaitInfo = {
   name: string
@@ -86,7 +87,12 @@ export function GameBoard({
   const legal = legalHandIndexes(state, localIndex)
   const legalIds = new Set(me.hand.filter((_, i) => legal.has(i)).map((c) => c.id))
   const advice = coachAdvice(state, localIndex, { tips: coachTips, selectedIds })
-  const coachLine = aiThinking ? `${state.players[state.currentPlayer]!.displayName} is thinking…` : advice.headline
+  const actor = state.players[state.currentPlayer]!
+  const coachLine = aiThinking
+    ? `${actor.displayName} is thinking…`
+    : state.currentPlayer !== localIndex && advice.headline === `${actor.displayName}'s turn.`
+      ? state.lastMessage || 'Waiting for the next play.'
+      : advice.headline.replace(/^Your turn\. /, '')
   const myTurn = state.currentPlayer === localIndex && (state.phase === 'awaitingDraw' || state.phase === 'awaitingPlay')
   const need = initialMeldMinimum(state.config, state.teams[myTeam]!.score, state.round)
   const variantName = variantLabel(state.config.variant)
@@ -123,29 +129,31 @@ export function GameBoard({
   }
 
   return (
-    <div className={`table-root ${myTurn ? 'is-my-turn' : ''} ${booksHidden ? 'is-tray-hidden' : ''}`.trim()}>
-      <div className="table-felt" />
-      <div className="table-brass" />
-
+    <div className={`table-root cb-root ${myTurn ? 'is-my-turn' : ''} ${booksHidden ? 'is-tray-hidden' : ''}`.trim()}>
       <header className="board-top">
         <div className="brand-mark">
-          <span>HAND &amp; FOOT</span>
-          <small>/ CANASTA</small>
+          <h2>
+            {variantName}
+            {betaGame ? <span className="beta-badge inline">Beta</span> : null}
+          </h2>
+          <small>
+            {state.config.rounds
+              ? `Round ${state.round} of ${state.config.rounds}`
+              : `Hand ${state.round} · First to ${(state.config.playTo ?? 0).toLocaleString()}`}
+          </small>
         </div>
-        <div className="score-ticker">
-          <div>
-            <em>We</em> {state.teams[myTeam]!.score}
+        <div className="score-ticker" aria-label="Scores">
+          <div className="is-ours">
+            <em>We</em>
+            <strong>{state.teams[myTeam]!.score.toLocaleString()}</strong>
           </div>
-          <div>
-            <em>They</em> {state.teams[otherTeam]!.score}
+          <div className="is-theirs">
+            <em>They</em>
+            <strong>{state.teams[otherTeam]!.score.toLocaleString()}</strong>
           </div>
-          <div>
-            <em>{variantName}</em>
-            {betaGame ? <span className="beta-badge inline">Beta</span> : null}{' '}
-            {state.config.rounds ? `R${state.round}/4` : `to ${state.config.playTo}`}
-          </div>
-          <div>
-            <em>Meld</em> {state.teams[myTeam]!.hasInitialMeld ? '✓' : need}
+          <div className="is-meld">
+            <em>Initial meld</em>
+            <strong>{state.teams[myTeam]!.hasInitialMeld ? 'Done' : need}</strong>
           </div>
         </div>
       </header>
@@ -154,106 +162,100 @@ export function GameBoard({
 
       {betaGame ? <BetaVariantNotice compact className="board-beta" /> : null}
 
-      <p className={`turn-banner ${myTurn ? 'is-you' : 'is-other'}`}>
-        {aiThinking
-          ? `${state.players[state.currentPlayer]!.displayName}'s turn`
-          : myTurn && state.phase === 'awaitingDraw'
-            ? 'Your turn to draw'
-            : myTurn && state.phase === 'awaitingPlay'
-              ? 'Your turn — meld or discard'
-              : `${state.players[state.currentPlayer]!.displayName}'s turn`}
-      </p>
-      <div className={`coach ${coachTips && advice.tip && !aiThinking ? 'has-tip' : ''}`}>
-        <p className="coach-status">{coachLine}</p>
-        {coachTips && advice.tip && !aiThinking ? (
-          <p className="coach-tip">
-            <em>Coach</em>
-            {advice.tip}
-          </p>
+      <div className={`cb-status ${myTurn ? 'is-you' : 'is-other'}`} role="status">
+        <p className={`turn-banner ${myTurn ? 'is-you' : 'is-other'}`}>
+          {state.phase === 'matchEnd'
+            ? 'Match over'
+            : state.phase === 'roundEnd'
+              ? 'Hand over'
+              : myTurn && state.phase === 'awaitingDraw'
+                ? 'Your turn to draw'
+                : myTurn && state.phase === 'awaitingPlay'
+                  ? 'Your turn — meld or discard'
+                  : `${actor.displayName}'s turn`}
+        </p>
+        <div className={`coach ${coachTips && advice.tip && !aiThinking ? 'has-tip' : ''}`}>
+          <p className="coach-status">{coachLine}</p>
+          {coachTips && advice.tip && !aiThinking ? (
+            <p className="coach-tip">
+              <em>Coach</em>
+              {advice.tip}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="cb-table">
+        {showOppBooks ? (
+          <MeldTray
+            title="Their books"
+            melds={state.teams[otherTeam]!.melds}
+            config={state.config}
+            redThrees={state.teams[otherTeam]!.redThrees.length}
+          />
+        ) : null}
+
+        <Piles state={state} localIndex={localIndex} selectedIds={selectedIds} onDraw={onDraw} onTakePile={onTakePile} />
+
+        {showOurBooks ? (
+          <MeldTray
+            title={partner ? `Our books · with ${partner.displayName}` : 'Our books'}
+            melds={state.teams[myTeam]!.melds}
+            config={state.config}
+            redThrees={state.teams[myTeam]!.redThrees.length}
+            highlight
+            onMeldClick={
+              myTurn && !aiThinking
+                ? (i) => {
+                    if (state.phase === 'awaitingDraw' && onTakeSequenceTop) onTakeSequenceTop(i)
+                    else if (state.phase === 'awaitingPlay') onAdd(i)
+                  }
+                : undefined
+            }
+          />
         ) : null}
       </div>
 
-      <div className="seats">
-        {state.players.map((p, i) => (
-          <div
-            key={p.seat}
-            className={`seat ${state.currentPlayer === i ? 'is-turn' : ''} ${p.team === myTeam ? 'is-partner' : ''} ${i === localIndex ? 'is-you' : ''}`}
-          >
-            <strong>{i === localIndex ? `You · ${p.seat + 1}` : p.displayName}</strong>
-            {state.currentPlayer === i ? <span className="turn-pill">Turn</span> : null}
-            {state.config.footSize > 0 ? <span>{p.footPickedUp ? 'Foot open' : 'Foot sealed'}</span> : null}
-            {i === localIndex ? <em>You</em> : p.team === myTeam ? <em>Partner</em> : <em>Opp</em>}
-          </div>
-        ))}
-      </div>
-
-      {showOppBooks ? (
-        <MeldTray
-          title="Their books"
-          melds={state.teams[otherTeam]!.melds}
-          config={state.config}
-          redThrees={state.teams[otherTeam]!.redThrees.length}
+      <div className="cb-dock">
+        <RankHand
+          hand={me.hand}
+          selectedIds={selectedIds}
+          parkedIds={parkedIds}
+          legalIds={legalIds}
+          myTurn={myTurn && !aiThinking}
+          onToggle={onToggle}
+          onToggleRank={(_rank, ids) => onToggleRank(ids)}
         />
-      ) : null}
 
-      <Piles state={state} localIndex={localIndex} selectedIds={selectedIds} onDraw={onDraw} onTakePile={onTakePile} />
-
-      {showOurBooks ? (
-        <MeldTray
-          title={partner ? `Our books · with ${partner.displayName}` : 'Our books'}
-          melds={state.teams[myTeam]!.melds}
-          config={state.config}
-          redThrees={state.teams[myTeam]!.redThrees.length}
-          highlight
-          onMeldClick={
-            myTurn && !aiThinking
-              ? (i) => {
-                  if (state.phase === 'awaitingDraw' && onTakeSequenceTop) onTakeSequenceTop(i)
-                  else if (state.phase === 'awaitingPlay') onAdd(i)
-                }
+        <MeldBuilder
+          state={state}
+          localIndex={localIndex}
+          groups={meldGroups}
+          onMeld={onMeld}
+          onAdd={onAdd}
+          onDiscard={handleDiscard}
+          onPass={onPass}
+          onClear={onClear}
+          onDropGroup={onDropGroup}
+          onRequestGoOut={
+            readyToAsk && onRequestGoOut && myTurn && !aiThinking && !iAskedGoOut
+              ? () => setPendingAsk(true)
               : undefined
           }
+          partnerName={partnerName}
         />
-      ) : null}
 
-      <RankHand
-        hand={me.hand}
-        selectedIds={selectedIds}
-        parkedIds={parkedIds}
-        legalIds={legalIds}
-        myTurn={myTurn && !aiThinking}
-        onToggle={onToggle}
-        onToggleRank={(_rank, ids) => onToggleRank(ids)}
-      />
-
-      <MeldBuilder
-        state={state}
-        localIndex={localIndex}
-        groups={meldGroups}
-        onMeld={onMeld}
-        onAdd={onAdd}
-        onDiscard={handleDiscard}
-        onPass={onPass}
-        onClear={onClear}
-        onDropGroup={onDropGroup}
-        onRequestGoOut={
-          readyToAsk && onRequestGoOut && myTurn && !aiThinking && !iAskedGoOut
-            ? () => setPendingAsk(true)
-            : undefined
-        }
-        partnerName={partnerName}
-      />
-
-      {readyToAsk && myTurn && !aiThinking && !pendingAsk && !iAskedGoOut && !disconnectWait && onRequestGoOut ? (
-        <div className="go-out-ask-bar">
-          <p>
-            You are ready to go out. Your partner must approve before the hand ends.
-          </p>
-          <button type="button" className="btn secondary" onClick={() => setPendingAsk(true)}>
-            Ask {partnerName} for permission
-          </button>
-        </div>
-      ) : null}
+        {readyToAsk && myTurn && !aiThinking && !pendingAsk && !iAskedGoOut && !disconnectWait && onRequestGoOut ? (
+          <div className="go-out-ask-bar">
+            <p>
+              You are ready to go out. Your partner must approve before the hand ends.
+            </p>
+            <button type="button" className="btn secondary" onClick={() => setPendingAsk(true)}>
+              Ask {partnerName} for permission
+            </button>
+          </div>
+        ) : null}
+      </div>
 
       {disconnectWait ? (
         <div className="banner-overlay">
@@ -360,16 +362,31 @@ export function GameBoard({
       {state.phase === 'roundEnd' || state.phase === 'matchEnd' ? (
         <div className="banner-overlay chandelier">
           <div className="banner-card scoreboard">
-            <p className="brand-kicker">{state.phase === 'matchEnd' ? 'Final' : `Hand ${state.round}`}</p>
-            <h2>{state.lastMessage}</h2>
+            <p className="brand-kicker">{state.phase === 'matchEnd' ? 'Final score' : `End of hand ${state.round}`}</p>
+            {state.phase === 'matchEnd' ? (
+              <>
+                <h2 className="cb-winner">
+                  {state.winnerTeam === myTeam
+                    ? partner
+                      ? 'Your team wins!'
+                      : 'You win!'
+                    : state.winnerTeam === otherTeam
+                      ? 'They win this match'
+                      : "It's a tie!"}
+                </h2>
+                <p>{state.lastMessage}</p>
+              </>
+            ) : (
+              <h2>{state.lastMessage}</h2>
+            )}
             <div className="score-split">
-              <div>
+              <div className={state.teams[myTeam]!.score > state.teams[otherTeam]!.score ? 'is-lead' : ''}>
                 <em>We</em>
-                <strong>{state.teams[myTeam]!.score}</strong>
+                <strong>{state.teams[myTeam]!.score.toLocaleString()}</strong>
               </div>
-              <div>
+              <div className={state.teams[otherTeam]!.score > state.teams[myTeam]!.score ? 'is-lead' : ''}>
                 <em>They</em>
-                <strong>{state.teams[otherTeam]!.score}</strong>
+                <strong>{state.teams[otherTeam]!.score.toLocaleString()}</strong>
               </div>
             </div>
             {state.phase === 'roundEnd' ? (

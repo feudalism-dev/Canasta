@@ -103,20 +103,47 @@ export function MiniBacks({ count }: { count: number }) {
 }
 
 export function ResultPanel({
+  kicker,
   title,
   note,
+  standings,
   children,
 }: {
+  kicker?: string
   title: string
   note?: string | null
+  standings?: { id: string; name: string; value: ReactNode; lead?: boolean }[]
   children?: ReactNode
 }) {
   return (
     <section className="pt-result" aria-label="Results">
+      {kicker ? <span className="pt-kicker">{kicker}</span> : null}
       <h3>{tableLine(title)}</h3>
       {note ? <p>{tableLine(note)}</p> : null}
+      {standings?.length ? (
+        <ol className="pt-standings">
+          {standings.map((s) => (
+            <li key={s.id} className={s.lead ? 'is-lead' : ''}>
+              <span>{s.name}</span>
+              <b>{s.value}</b>
+            </li>
+          ))}
+        </ol>
+      ) : null}
       <div className="pt-actions">{children}</div>
     </section>
+  )
+}
+
+export function RecentLog({ lines, skip }: { lines: string[]; skip?: string | null }) {
+  const recent = lines.filter((l) => l !== skip).slice(-3).reverse()
+  if (!recent.length) return null
+  return (
+    <ol className="pt-log" aria-label="Recent plays">
+      {recent.map((l, i) => (
+        <li key={`${lines.length}-${i}`}>{tableLine(l)}</li>
+      ))}
+    </ol>
   )
 }
 

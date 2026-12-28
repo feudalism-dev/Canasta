@@ -65,6 +65,7 @@ export function MeldBuilder({
       .map((m, i) => ({ i, m, ids, err: canAddCards(m, g.cards, state.config) }))
       .filter((x) => !x.err)
   })
+  const myPlay = state.phase === 'awaitingPlay' && state.currentPlayer === localIndex
   const one = selected.length === 1 && groups.length === 1
   const canPass =
     Boolean(onPass) &&
@@ -82,7 +83,7 @@ export function MeldBuilder({
     addable.length > 0 &&
     !canDiscard
   const showStaging = !team.hasInitialMeld && selected.length >= 2
-  const meldLabel = !inspected.length
+  const meldLabel = !allComplete
     ? 'Meld'
     : inspected.length === 1 && (inspected[0]!.label || inspected[0]!.rank)
       ? inspected[0]!.label
@@ -92,16 +93,17 @@ export function MeldBuilder({
 
   return (
     <div className="meld-builder">
-      <div className="meter">
-        <span>Initial meld</span>
-        <div className="meter-bar">
-          <i style={{ width: `${Math.min(100, (pts / Math.max(need, 1)) * 100)}%` }} />
+      {!team.hasInitialMeld ? (
+        <div className={`meter ${pts >= need ? 'is-met' : ''}`}>
+          <span>Initial meld</span>
+          <div className="meter-bar">
+            <i style={{ width: `${Math.min(100, (pts / Math.max(need, 1)) * 100)}%` }} />
+          </div>
+          <strong>
+            {pts} / {need}
+          </strong>
         </div>
-        <strong>
-          {pts} / {need}
-        </strong>
-        {team.hasInitialMeld ? <em>Met</em> : null}
-      </div>
+      ) : null}
       {showStaging ? (
         <div className="proposed">
           <p className="proposed-cap">Private — others cannot see this</p>
@@ -125,7 +127,7 @@ export function MeldBuilder({
                       ? `${g.label} · ${g.pts}`
                       : `${g.rank === 'WILD' ? 'Wild' : g.rank} · ${g.pts}`
                     : g.rank
-                      ? `${rankLabel(g.rank)} · short`
+                      ? `${g.rank === 'WILD' ? 'Wild' : rankLabel(g.rank)} · short`
                       : 'Short'}
                 </span>
               </button>
@@ -134,10 +136,17 @@ export function MeldBuilder({
         </div>
       ) : null}
       <div className="builder-actions">
-        <button type="button" className="btn primary" disabled={!canMeld} onClick={onMeld}>
+        <span className="builder-note">
+          {selected.length
+            ? `${selected.length} selected · ${pts} pts`
+            : myPlay
+              ? 'Tap cards or a rank label to select them.'
+              : ''}
+        </span>
+        <button type="button" className="btn primary" disabled={!canMeld || !myPlay} onClick={onMeld}>
           {meldLabel}
         </button>
-        {addable.map((x) => (
+        {(myPlay ? addable : []).map((x) => (
           <button
             key={`${x.i}-${x.ids.join(',')}`}
             type="button"
@@ -152,7 +161,12 @@ export function MeldBuilder({
                 : x.m.rank}
           </button>
         ))}
-        <button type="button" className="btn ghost" disabled={!canDiscard} onClick={onDiscard}>
+        <button
+          type="button"
+          className={`btn ${canDiscard && !canMeld && !addable.length ? 'primary' : 'secondary'}`}
+          disabled={!canDiscard}
+          onClick={onDiscard}
+        >
           Discard
         </button>
         {onRequestGoOut ? (
@@ -160,12 +174,12 @@ export function MeldBuilder({
             Ask {partnerName} to go out
           </button>
         ) : null}
-        {onPass ? (
-          <button type="button" className="btn ghost" disabled={!canPass} onClick={onPass}>
+        {canPass ? (
+          <button type="button" className="btn ghost" onClick={onPass}>
             Pass
           </button>
         ) : null}
-        <button type="button" className="btn ghost" onClick={onClear}>
+        <button type="button" className="btn ghost" disabled={!selected.length} onClick={onClear}>
           Clear
         </button>
       </div>

@@ -268,6 +268,7 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
     (!second || second.remaining.length !== first.remaining.length || second.score !== first.score)
       ? first.id
       : null
+  const hasLead = !second || second.remaining.length !== first.remaining.length || second.score !== first.score
   const handScoreById = new Map((state.lastHandScores ?? []).map((l) => [l.playerId, l]))
   const baseHand = sortPhaseItHand(you.hand)
   const colorRank = (c: PhaseItCard) => (c.color ? PHASEIT_COLORS.indexOf(c.color) : 9)
@@ -425,7 +426,14 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
       <section className="pt-table" aria-label="Table">
         {over ? (
           <ResultPanel
-            title={matchOver ? `${winner?.name ?? 'Someone'} wins the match` : 'Hand over'}
+            kicker={matchOver ? 'Match winner' : `Hand ${state.round} complete`}
+            standings={ranked.map((p) => ({
+              id: p.id,
+              name: seatName(p.name, p.id === you.id),
+              value: `${winN - p.remaining.length}/${winN} · ${p.score} pts`,
+              lead: matchOver ? p.id === state.winnerId : hasLead && p.id === first.id,
+            }))}
+            title={matchOver ? `${winner?.name ?? 'Someone'} wins the match` : hasLead ? `${first.name} leads` : 'All square'}
             note={matchOver ? state.lastMessage : state.lastHandNote}
           >
             {roundOver ? (
@@ -492,7 +500,17 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
               </div>
 
               <div className="pt-panel ph-goal">
-                <h3>{def ? `Your goal · Phase ${def.id}: ${def.label}` : 'Your goal'}</h3>
+                <div className="ph-goal-head">
+                  {def ? (
+                    <span className="ph-num" aria-label={`Phase ${def.id}`}>
+                      {def.id}
+                    </span>
+                  ) : null}
+                  <div>
+                    <span className="pt-label">Your goal</span>
+                    <h3>{def ? def.label : 'Choose a phase'}</h3>
+                  </div>
+                </div>
                 {you.phaseDown ? (
                   <p>Phase laid. Add cards to any meld on the table, then discard to go out.</p>
                 ) : def ? (
@@ -520,7 +538,15 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
                               </button>
                             ) : null}
                           </span>
-                          {cards.length ? <Fan cards={sortPhaseItHand(cards)} /> : null}
+                          {cards.length ? (
+                            <Fan cards={sortPhaseItHand(cards)} />
+                          ) : (
+                            <span className="ph-slots" aria-hidden>
+                              {Array.from({ length: partSize(p) }, (_, k) => (
+                                <span key={k} />
+                              ))}
+                            </span>
+                          )}
                         </div>
                       )
                     })}
@@ -567,7 +593,19 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
                   ) : null,
                 )}
               </div>
-            ) : null}
+            ) : (
+              <ol className="ph-ladder" aria-label="Phases">
+                {CLASSIC_PHASES.slice(0, winN).map((ph, i) => (
+                  <li
+                    key={ph.id}
+                    className={!you.remaining.includes(i) ? 'is-done' : i === you.phase ? 'is-now' : ''}
+                  >
+                    <b>{ph.id}</b>
+                    <span>{ph.label}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
           </>
         )}
       </section>
@@ -576,7 +614,12 @@ export function PhaseItBoard({ yourName, variant, playerCount = 4, onExit, contr
         <div className="pt-dock-bar">
           <p className="pt-note">{hint || 'Your hand'}</p>
           <div className="pt-actions">
-            <button type="button" className="btn ghost ph-sort" onClick={() => setByColor((v) => !v)}>
+            <button
+              type="button"
+              className="btn ghost ph-sort"
+              aria-pressed={byColor}
+              onClick={() => setByColor((v) => !v)}
+            >
               {byColor ? 'Sort by number' : 'Sort by color'}
             </button>
             {acting && !you.phaseDown && def ? (

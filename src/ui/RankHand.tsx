@@ -27,6 +27,8 @@ export function RankHand({ hand, selectedIds, parkedIds, legalIds, myTurn, onTog
             <button
               type="button"
               className="rank-label"
+              aria-pressed={allOn}
+              title="Select this whole group"
               onClick={() => onToggleRank(rank, ids)}
             >
               {rank === 'JOKER' ? 'Wild ★' : isWild(cards[0]!) ? 'Deuces' : rank}

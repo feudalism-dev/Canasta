@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { isRedSuit, isWild, suitGlyph, type Card } from '../core/cards'
-import { canastaKind, isSequenceMeld, sortMeldsForDisplay } from '../core/melds'
+import { canastaKind, isSequenceMeld, sortMeldsForDisplay, teamCanastaCounts } from '../core/melds'
 import { meldIsSamba } from '../core/sequences'
 import type { Meld, VariantConfig } from '../core/types'
 import { CardView, type BookStamp } from './CardView'
@@ -27,10 +27,17 @@ function bookFaceCard(meld: Meld, canastaSize: number): Card {
 
 export function MeldTray({ title, melds, config, redThrees, highlight, onMeldClick }: Props) {
   const ordered = sortMeldsForDisplay(melds, config.canastaSize)
+  const books = teamCanastaCounts(melds, config.canastaSize)
+  const tally = [
+    books.clean ? `${books.clean} clean` : '',
+    books.dirty ? `${books.dirty} dirty` : '',
+    books.wild ? `${books.wild} wild` : '',
+  ].filter(Boolean)
   return (
     <section className={`meld-tray ${highlight ? 'is-ours' : ''}`}>
       <header>
         <h3>{title}</h3>
+        {tally.length ? <span className="book-tally">{tally.join(' · ')}</span> : null}
         {redThrees > 0 ? <span className="red3-chip">{redThrees} red 3s</span> : null}
       </header>
       <div className="meld-row">
@@ -68,6 +75,7 @@ export function MeldTray({ title, melds, config, redThrees, highlight, onMeldCli
               className={`book ${closed ? 'is-closed' : 'is-open'} ${kind !== 'none' ? `is-${kind}` : ''}`}
               data-meld-rank={m.rank}
               onClick={() => onMeldClick?.(i)}
+              disabled={!onMeldClick}
               initial={closed ? { scale: 0.86, rotate: -6 } : false}
               animate={{ scale: 1, rotate: 0 }}
               transition={{ type: 'spring', stiffness: 380, damping: 18 }}
@@ -90,7 +98,7 @@ export function MeldTray({ title, melds, config, redThrees, highlight, onMeldCli
               <span className="book-cap">
                 <strong>{rankText}</strong>
                 <em>
-                  {m.cards.length}
+                  {closed ? m.cards.length : `${m.cards.length}/${config.canastaSize}`}
                   {stamp ? ` · ${stamp}` : ''}
                 </em>
               </span>

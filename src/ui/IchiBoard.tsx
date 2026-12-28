@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { pumpIchiBots } from '../ai/ichiBot'
 import {
   colorLabel,
@@ -21,13 +21,14 @@ import {
   Loading,
   MiniBacks,
   Pile,
+  RecentLog,
   ResultPanel,
   Seat,
   TableCard,
   TableHeader,
   TurnBanner,
 } from './ParlorTable'
-import { seatName, tableLine } from './parlorTableText'
+import { seatName } from './parlorTableText'
 
 export type IchiBoardController = {
   state: IchiState
@@ -340,7 +341,11 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
   const renderPile = (card: IchiCard | null, pile: 0 | 1) => {
     const onClick = choosingPile ? () => play({ t: 'play', cardId: choosingPile, pile }) : undefined
     if (!card) return <CardSlot size="lg" aria="Empty pile" label="—" onClick={onClick} />
-    return <IchiCardFace card={card} size="lg" side={faceSide} legal={Boolean(onClick)} onClick={onClick} />
+    return (
+      <span key={card.id} className="pt-drop">
+        <IchiCardFace card={card} size="lg" side={faceSide} legal={Boolean(onClick)} onClick={onClick} />
+      </span>
+    )
   }
 
   return (
@@ -357,6 +362,7 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
           const tags: string[] = []
           if (!matchOver && p.id === leaderId) tags.push('Lead')
           if (!over && state.ichiCalled[pi] && p.hand.length === 1) tags.push('Ichi!')
+          else if (!over && game !== 'palace' && p.hand.length === 1) tags.push('Last card')
           return (
             <Seat
               key={p.id}
@@ -389,9 +395,20 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
         error={err}
       />
 
-      <section className="pt-table" aria-label="Table">
+      <section
+        className="pt-table"
+        aria-label="Table"
+        style={over || game === 'palace' ? undefined : ({ '--ic-glow': COLOR_CSS[state.currentColor] } as CSSProperties)}
+      >
         {over ? (
           <ResultPanel
+            kicker={matchOver ? 'Match winner' : `Hand ${state.round} complete`}
+            standings={ranked.map((p) => ({
+              id: p.id,
+              name: seatName(p.name, p.id === you.id),
+              value: game === 'palace' ? `${scoreOf(p)} won` : `${scoreOf(p)}${playTo != null ? ` / ${playTo}` : ''}`,
+              lead: matchOver ? p.id === state.winnerId : p.id === handWinner?.playerId,
+            }))}
             title={
               matchOver
                 ? `${winner?.name ?? 'Someone'} wins the match`
@@ -503,8 +520,9 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
                       <ColorTag color={state.currentColor} />
                     </>
                   )}
-                  <span>
-                    {state.direction === 1 ? '↻ Clockwise' : '↺ Counter-clockwise'}
+                  <span className="ic-dir">
+                    <b aria-hidden>{state.direction === 1 ? '↻' : '↺'}</b>
+                    {state.direction === 1 ? 'Clockwise' : 'Counter-clockwise'}
                   </span>
                   {game === 'flip' ? <span>{faceSide === 'dark' ? 'Dark side' : 'Light side'}</span> : null}
                   {state.pendingDraw > 0 ? <span className="ic-alert">Draw stack: {state.pendingDraw}</span> : null}
@@ -512,14 +530,7 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
               )}
             </div>
 
-            <ul className="ic-log" aria-label="Recent plays">
-              {state.log
-                .filter((l) => l !== state.lastMessage)
-                .slice(-3)
-                .map((l, i) => (
-                <li key={`${state.log.length}-${i}`}>{tableLine(l)}</li>
-              ))}
-            </ul>
+            <RecentLog lines={state.log} skip={state.lastMessage} />
           </>
         )}
       </section>
@@ -534,13 +545,8 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
                   Call Ichi!
                 </button>
               ) : null}
-              {playing && game === 'palace' ? (
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={legal.length > 0}
-                  onClick={() => play({ t: 'takePile' })}
-                >
+              {playing && game === 'palace' && legal.length === 0 ? (
+                <button type="button" className="btn primary" onClick={() => play({ t: 'takePile' })}>
                   Take the pile
                 </button>
               ) : null}
@@ -549,13 +555,8 @@ export function IchiBoard({ yourName, variant, playerCount = 4, onExit, controll
                   Pass and keep it
                 </button>
               ) : null}
-              {playing && game !== 'palace' && !canPass ? (
-                <button
-                  type="button"
-                  className={canDraw ? 'btn primary' : 'btn secondary'}
-                  disabled={!canDraw}
-                  onClick={() => play({ t: 'draw' })}
-                >
+              {canDraw ? (
+                <button type="button" className="btn primary" onClick={() => play({ t: 'draw' })}>
                   {state.pendingDraw > 0 ? `Draw ${state.pendingDraw}` : 'Draw a card'}
                 </button>
               ) : null}
