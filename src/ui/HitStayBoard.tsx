@@ -247,7 +247,6 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
     view.shortestStackCap,
     view.tableHighBet + Math.max(1, Math.ceil((view.pot + callNeed) / 2)),
   )
-  const raiseVerb = canCheck ? 'Bet to' : 'Raise to'
   const showdown = isShowdownPhase(view.phase)
   const pocket = splitHand(me.hand, false).pocket
   const revealing = view.phase === 'CHOOSE_REVEAL' && !me.hasRevealedInitial && !me.eliminated && !me.folded
@@ -256,6 +255,8 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
   const seenPublic = useRef(new Set<string>())
   const seenRound = useRef(view.roundNumber)
   const [freshIds, setFreshIds] = useState<Set<string>>(new Set())
+  // Extra chips to add on top of what you already have in this round.
+  const [betAdd, setBetAdd] = useState(1)
 
   useEffect(() => {
     if (view.turnDeadlineMs == null) return
@@ -281,6 +282,16 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
     const t = window.setTimeout(() => setFreshIds(new Set()), 700)
     return () => window.clearTimeout(t)
   }, [view])
+
+  const maxAdd = Math.min(view.shortestStackCap, me.currentBet + me.chips) - me.currentBet
+  const minAdd = raiseMin - me.currentBet
+  const add = Math.max(minAdd, Math.min(maxAdd, betAdd))
+  const halfAdd = halfPot - me.currentBet
+  const showBuilder = betting && myTurn && canRaise && maxAdd >= minAdd
+
+  useEffect(() => {
+    setBetAdd(minAdd)
+  }, [minAdd, view.phase, view.roundNumber, myTurn])
 
   const secondsLeft =
     view.turnDeadlineMs == null ? null : Math.max(0, Math.ceil((view.turnDeadlineMs - now) / 1000))
@@ -406,42 +417,63 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
           </p>
 
           {betting && myTurn ? (
-            <div className="hs-actions">
-              <button type="button" className="hs-fold" onClick={() => onMove({ type: 'bet', bet: 'FOLD' })}>
-                Fold
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => onMove({ type: 'bet', bet: canCheck ? 'CHECK' : 'CALL' })}
-              >
-                {canCheck ? 'Check' : `Call ${callNeed}`}
-              </button>
-              {canRaise ? (
+            <>
+              {showBuilder ? (
+                <div className="hs-bet">
+                  <div className="hs-bet-step" role="group" aria-label="Chips to add">
+                    <button
+                      type="button"
+                      aria-label="Add one fewer chip"
+                      disabled={add <= minAdd}
+                      onClick={() => setBetAdd(add - 1)}
+                    >
+                      −
+                    </button>
+                    <output aria-live="polite">
+                      <b>{add}</b>
+                      <small>{add === 1 ? 'chip' : 'chips'}</small>
+                    </output>
+                    <button
+                      type="button"
+                      aria-label="Add one more chip"
+                      disabled={add >= maxAdd}
+                      onClick={() => setBetAdd(add + 1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: me.currentBet + add })}
+                  >
+                    {canCheck ? 'Bet' : 'Raise'} {add} — total {me.currentBet + add}
+                  </button>
+                  {halfAdd > minAdd && halfAdd < maxAdd ? (
+                    <button type="button" onClick={() => setBetAdd(halfAdd)}>
+                      Half pot · {halfAdd}
+                    </button>
+                  ) : null}
+                  {maxAdd > minAdd ? (
+                    <button type="button" onClick={() => setBetAdd(maxAdd)}>
+                      Max · {maxAdd}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="hs-actions">
+                <button type="button" className="hs-fold" onClick={() => onMove({ type: 'bet', bet: 'FOLD' })}>
+                  Fold
+                </button>
                 <button
                   type="button"
-                  onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: raiseMin })}
+                  className="primary"
+                  onClick={() => onMove({ type: 'bet', bet: canCheck ? 'CHECK' : 'CALL' })}
                 >
-                  {raiseVerb} {raiseMin}
+                  {canCheck ? 'Check' : `Call · add ${callNeed}`}
                 </button>
-              ) : null}
-              {canRaise && halfPot > raiseMin && halfPot < view.shortestStackCap ? (
-                <button
-                  type="button"
-                  onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: halfPot })}
-                >
-                  Half pot · {halfPot}
-                </button>
-              ) : null}
-              {canRaise && view.shortestStackCap > raiseMin ? (
-                <button
-                  type="button"
-                  onClick={() => onMove({ type: 'bet', bet: 'RAISE', raiseTo: view.shortestStackCap })}
-                >
-                  Max · {view.shortestStackCap}
-                </button>
-              ) : null}
-            </div>
+              </div>
+            </>
           ) : null}
 
           {view.phase === 'HIT_STAY' && myTurn ? (
@@ -509,10 +541,10 @@ function phaseHint(
   if (view.phase === 'BETTING_1' || view.phase === 'BETTING_2') {
     if (!myTurn) return actor ? `Waiting on ${actor} to bet.` : 'Waiting on the next bet.'
     const capped = view.tableHighBet >= view.shortestStackCap
-    if (canCheck) return 'No bet to match — check or bet.'
+    if (canCheck) return 'Nothing more to match. Check, or add chips — your ante already counts.'
     return capped
-      ? `Facing a bet of ${view.tableHighBet} — call ${callNeed} or fold.`
-      : `Facing a bet of ${view.tableHighBet} — call ${callNeed}, raise, or fold.`
+      ? `The table total is ${view.tableHighBet} — add ${callNeed} to match, or fold.`
+      : `The table total is ${view.tableHighBet} — add ${callNeed} to match, raise, or fold.`
   }
   if (view.phase === 'HIT_STAY') return myTurn ? 'Hit for one table card, or stay.' : actor ? `Waiting on ${actor} to hit or stay.` : 'Waiting on hit or stay.'
   if (view.phase === 'SHOWDOWN') return 'Showdown — closest to the limit without going over.'

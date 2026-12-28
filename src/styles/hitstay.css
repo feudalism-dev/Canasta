@@ -602,13 +602,65 @@
   border-color: #7f1d1d;
 }
 
-.hs-actions button:disabled {
+.hs-actions button:disabled,
+.hs-bet button:disabled {
   opacity: 0.38;
   cursor: default;
 }
 
+.hs-bet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hs-bet-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.hs-bet-step output {
+  display: grid;
+  justify-items: center;
+  min-width: 3.2rem;
+  line-height: 1.05;
+}
+
+.hs-bet-step output b {
+  font-size: 1.35rem;
+}
+
+.hs-bet-step output small {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.hs-bet button {
+  appearance: none;
+  min-height: 2.85rem;
+  min-width: 2.85rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 7px;
+  border: 1px solid var(--hs-line);
+  background: #1c2834;
+  color: var(--hs-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hs-bet button.primary {
+  background: linear-gradient(180deg, #f0c75a, #c9922a);
+  color: #1c1408;
+  border-color: #f6e2a8;
+  font-weight: 800;
+}
+
 .hs-quit:focus-visible,
 .hs-actions button:focus-visible,
+.hs-bet button:focus-visible,
 .hs-pocket-pick:focus-visible,
 .hs-setup button:focus-visible,
 .hs-setup select:focus-visible {
