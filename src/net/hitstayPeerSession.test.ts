@@ -114,7 +114,7 @@ describe('hitstay peer session', () => {
     const hostOnGuest = guest.state!.players.find((p) => p.seatIndex === 1)!
     expect(hostOnGuest.hand.every((c) => c.value === null)).toBe(true)
 
-    vi.advanceTimersByTime(2000)
+    vi.advanceTimersByTime(2500)
     expect(guest.state?.phase).toBe('CHOOSE_REVEAL')
     const mine = guest.state!.players.find((p) => p.uuid === guest.localUuid)!
     expect(guest.submit({ type: 'reveal', cardId: mine.hand[0]!.id }).ok).toBe(true)

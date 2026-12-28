@@ -294,6 +294,7 @@ function enterAnteAndRoll(state: EngineState, rng: Rng, now: number, toasts: Toa
   state.pot = 0
   state.tableHighBet = 0
   state.lastWinners = []
+  state.lastBet = null
   state.activeSeat = null
 
   for (const p of state.players) {
@@ -374,6 +375,8 @@ function awardFoldWin(state: EngineState, winner: PlayerState | null, now: numbe
     state.pot = 0
   }
   enterRoundEnd(state, now)
+  // No showdown ran, so leave time for the reveal and winner display.
+  if (state.phase === 'ROUND_END') state.turnDeadlineMs = now + SHOWDOWN_MS
 }
 
 function enterHitStay(state: EngineState, now: number): void {
@@ -615,6 +618,8 @@ export function applyBet(
 
   refreshCap(next)
   const cap = next.shortestStackCap
+  const before = actor.currentBet
+  const owed = next.tableHighBet - before
   const toasts: Toast[] = []
 
   if (type === 'FOLD') {
@@ -665,6 +670,13 @@ export function applyBet(
     return { ok: false, error: 'Unknown bet action.' }
   }
 
+  next.lastBet = {
+    seq: (next.lastBet?.seq ?? 0) + 1,
+    seatIndex: actor.seatIndex,
+    kind: type === 'RAISE' ? (owed > 0 ? 'RAISE' : 'BET') : type === 'CALL' && owed <= 0 ? 'CHECK' : type,
+    added: actor.currentBet - before,
+    total: actor.currentBet,
+  }
   refreshCap(next)
   afterBetAction(next, actor.seatIndex, now)
   return { ok: true, state: next, toasts }

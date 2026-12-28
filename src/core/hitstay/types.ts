@@ -37,7 +37,18 @@ export interface WinnerAward {
   reason: string
 }
 
+export interface BetAction {
+  seq: number
+  seatIndex: number
+  kind: 'BET' | 'RAISE' | 'CALL' | 'CHECK' | 'FOLD'
+  /** Chips added by this action. */
+  added: number
+  /** The player's total for the round after this action. */
+  total: number
+}
+
 export interface RoomState {
+  lastBet?: BetAction | null
   roomId: string
   phase: Phase
   roundNumber: number
@@ -80,6 +91,7 @@ export interface ClientPlayerView {
 }
 
 export interface ClientRoomState {
+  lastBet?: BetAction | null
   roomId: string
   phase: Phase
   roundNumber: number
@@ -120,9 +132,11 @@ export const MIN_PLAYERS = 2
 export const LIMIT_MIN = 5
 export const LIMIT_MAX = 12
 
-export const ANTE_MS = 1500
-export const REVEAL_MS = 15000
-export const BET_MS = 25000
-export const HIT_MS = 20000
-export const SHOWDOWN_MS = 6000
-export const ROUND_END_MS = 3000
+export const ANTE_MS = 2000
+export const REVEAL_MS = 30000
+export const BET_MS = 45000
+export const HIT_MS = 40000
+/** Pause between each player's hand in the showdown reveal. */
+export const REVEAL_STEP_MS = 650
+export const SHOWDOWN_MS = 8000
+export const ROUND_END_MS = 4000

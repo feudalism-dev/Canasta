@@ -58,6 +58,7 @@ export function projectForViewer(state: EngineState, viewerUuid: string | null):
     deckRemaining: state.deck.length,
     players,
     lastWinners: state.lastWinners,
+    lastBet: state.lastBet ?? null,
     hostUuid: state.hostUuid,
     youSeat: you?.seatIndex ?? null,
     publicRankCounts,

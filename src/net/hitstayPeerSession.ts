@@ -23,7 +23,7 @@ import {
 import { projectForViewer } from '../core/hitstay/sanitizer'
 import { TABLE_SEATS, type ClientRoomState } from '../core/hitstay/types'
 import type { Occupant } from '../core/tableSeating'
-import { HITSTAY_BOT_MS, HITSTAY_TICK_MS, type HitStayMove } from '../ui/hitstayLocalSession'
+import { botPacer, HITSTAY_TICK_MS, type HitStayMove } from '../ui/hitstayLocalSession'
 
 export type HitStayLobbySeat = {
   id: string
@@ -184,7 +184,7 @@ export function buildSession(
   let botCount = clampHitStayMpBots(opts.botCount ?? 0)
   let roster: HitStayRosterSeat[] = []
   let timer: ReturnType<typeof setInterval> | null = null
-  let lastBotAt = 0
+  const botReady = botPacer()
   const listeners = new Set<() => void>()
   const conns = new Map<string, DataConnection>()
   const notify = () => listeners.forEach((l) => l())
@@ -238,8 +238,7 @@ export function buildSession(
       }
     }
     const actor = cur.activeSeat == null ? undefined : cur.players.find((p) => p.seatIndex === cur.activeSeat)
-    if (actor?.isBot && now - lastBotAt >= HITSTAY_BOT_MS) {
-      lastBotAt = now
+    if (actor?.isBot && botReady(cur, now)) {
       let res: EngineResult | null = null
       if (cur.phase === 'BETTING_1' || cur.phase === 'BETTING_2') {
         const choice = botBet(cur, actor)
@@ -261,7 +260,6 @@ export function buildSession(
     }
     status = 'Match started'
     error = null
-    lastBotAt = 0
     commit(next)
     if (timer == null) timer = setInterval(step, HITSTAY_TICK_MS)
   }

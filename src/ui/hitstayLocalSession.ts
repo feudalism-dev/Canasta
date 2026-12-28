@@ -4,6 +4,7 @@ import {
   advanceTimedPhase,
   applyBet,
   applyReveal,
+  applyTimeout,
   applyTurn,
   botBet,
   botRevealCardId,
@@ -18,7 +19,21 @@ import {
 } from '../core/hitstay/gameEngine'
 import { TABLE_SEATS } from '../core/hitstay/types'
 
-export const HITSTAY_BOT_MS = 700
+export const HITSTAY_BOT_MS = 1600
+
+/** Waits a full beat after a bot's turn begins before letting it act. */
+export function botPacer() {
+  let key = ''
+  let since = 0
+  return (state: EngineState, now: number): boolean => {
+    const next = `${state.roundNumber}:${state.phase}:${state.activeSeat}:${state.turnDeadlineMs}`
+    if (next !== key) {
+      key = next
+      since = now
+    }
+    return now - since >= HITSTAY_BOT_MS
+  }
+}
 export const HITSTAY_TICK_MS = 200
 
 export type HitStayMove =
@@ -41,7 +56,7 @@ export function startHitStaySolo(name: string, playerCount: number, extraBot = f
   let state = bootMatch(name, n, localUuid, extraBot)
   const listeners = new Set<() => void>()
   let timer: ReturnType<typeof setInterval> | null = null
-  let lastBotAt = 0
+  const botReady = botPacer()
 
   const notify = () => {
     for (const cb of listeners) cb()
@@ -51,8 +66,8 @@ export function startHitStaySolo(name: string, playerCount: number, extraBot = f
     const now = Date.now()
     let changed = false
 
-    if (isTimedAdvancePhase(state.phase) && state.turnDeadlineMs != null && now >= state.turnDeadlineMs) {
-      const res = advanceTimedPhase(state, Math.random, now)
+    if (state.turnDeadlineMs != null && now >= state.turnDeadlineMs) {
+      const res = isTimedAdvancePhase(state.phase) ? advanceTimedPhase(state, Math.random, now) : applyTimeout(state, now)
       if (res.ok) {
         state = res.state
         changed = true
@@ -76,8 +91,7 @@ export function startHitStaySolo(name: string, playerCount: number, extraBot = f
       state.activeSeat == null
         ? undefined
         : state.players.find((p) => p.seatIndex === state.activeSeat)
-    if (actor?.isBot && now - lastBotAt >= HITSTAY_BOT_MS) {
-      lastBotAt = now
+    if (actor?.isBot && botReady(state, now)) {
       if (state.phase === 'BETTING_1' || state.phase === 'BETTING_2') {
         const choice = botBet(state, actor)
         const res = applyBet(state, actor.uuid, choice.type, choice.raiseTo, now)
@@ -117,7 +131,6 @@ export function startHitStaySolo(name: string, playerCount: number, extraBot = f
     },
     newMatch: () => {
       state = bootMatch(name, n, localUuid, extraBot)
-      lastBotAt = 0
       notify()
     },
     onChange: (cb) => {

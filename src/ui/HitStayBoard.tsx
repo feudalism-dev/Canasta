@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { projectForViewer } from '../core/hitstay/sanitizer'
 import type { EngineState } from '../core/hitstay/gameEngine'
-import { EXTRA_BOT_SEAT, type ClientCardView, type ClientPlayerView, type ClientRoomState } from '../core/hitstay/types'
+import {
+  EXTRA_BOT_SEAT,
+  REVEAL_STEP_MS,
+  type ClientCardView,
+  type ClientPlayerView,
+  type ClientRoomState,
+} from '../core/hitstay/types'
+import { betCallout, revealLines, revealStep, turnPrompt, winnerCopy } from './hitstayAnnounce'
 import type { HitStayMove } from './hitstayLocalSession'
 import '../styles/hitstay.css'
 
@@ -136,17 +143,21 @@ function SeatPod({
   mine,
   size,
   freshIds,
+  revealed,
+  winnerShown,
 }: {
   player: ClientPlayerView
   view: ClientRoomState
   mine?: boolean
   size: CardSize
   freshIds: Set<string>
+  revealed: boolean
+  winnerShown: boolean
 }) {
-  const showdown = isShowdownPhase(view.phase)
+  const showdown = isShowdownPhase(view.phase) && revealed
   const { table, pocket } = splitHand(player.hand, showdown && !player.folded)
   const bust = player.handSum != null && player.handSum > view.targetLimit
-  const winner = view.lastWinners.some((w) => w.seatIndex === player.seatIndex)
+  const winner = winnerShown && view.lastWinners.some((w) => w.seatIndex === player.seatIndex)
   const status = statusOf(player, view.activeSeat, view.targetLimit, showdown, winner)
   return (
     <article
@@ -260,7 +271,8 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
 
   useEffect(() => {
     if (view.turnDeadlineMs == null) return
-    const id = window.setInterval(() => setNow(Date.now()), 250)
+    setNow(Date.now())
+    const id = window.setInterval(() => setNow(Date.now()), 200)
     return () => window.clearInterval(id)
   }, [view.turnDeadlineMs, view.phase])
 
@@ -296,7 +308,38 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
   const secondsLeft =
     view.turnDeadlineMs == null ? null : Math.max(0, Math.ceil((view.turnDeadlineMs - now) / 1000))
 
-  const result = resultCopy(view)
+  const betKey = view.lastBet ? `${view.roundNumber}:${view.lastBet.seq}` : ''
+  const [calloutKey, setCalloutKey] = useState('')
+  useEffect(() => {
+    if (!betKey) return
+    setCalloutKey(betKey)
+    const t = window.setTimeout(() => setCalloutKey(''), 1800)
+    return () => window.clearTimeout(t)
+  }, [betKey])
+  const callout = view.lastBet && calloutKey === betKey && !showdown ? betCallout(view, view.lastBet) : null
+
+  const lines = showdown ? revealLines(view) : []
+  const resultRound = showdown ? view.roundNumber : 0
+  const lineCount = lines.length
+  const [reveal, setReveal] = useState({ round: 0, step: 0 })
+  const step = reveal.round === resultRound ? reveal.step : 0
+  useEffect(() => {
+    if (!resultRound) return
+    const start = Date.now()
+    const tick = () => {
+      const next = revealStep(Date.now() - start, lineCount)
+      setReveal((r) => (r.round === resultRound && r.step === next ? r : { round: resultRound, step: next }))
+    }
+    tick()
+    const id = window.setInterval(tick, REVEAL_STEP_MS / 4)
+    return () => window.clearInterval(id)
+  }, [resultRound, lineCount])
+
+  const winnerShown = showdown && step > lineCount
+  const winner = winnerShown ? winnerCopy(view) : null
+  const revealedSeats = new Set(lines.slice(0, step).map((l) => l.seat))
+  const prompt = turnPrompt(view, me)
+  const msLeft = view.turnDeadlineMs == null ? 0 : Math.max(0, view.turnDeadlineMs - now)
   const potShown = showdown
     ? view.lastWinners.reduce((sum, w) => sum + w.amount, 0) || view.pot
     : view.pot
@@ -329,7 +372,15 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
       <div className="hs-stage">
         <div className={`hs-opp-row hs-opp-${Math.min(4, opponents.length)}`}>
           {opponents.map((p) => (
-            <SeatPod key={p.uuid} player={p} view={view} size={oppSize} freshIds={freshIds} />
+            <SeatPod
+              key={p.uuid}
+              player={p}
+              view={view}
+              size={oppSize}
+              freshIds={freshIds}
+              revealed={revealedSeats.has(p.seatIndex)}
+              winnerShown={winnerShown}
+            />
           ))}
         </div>
 
@@ -344,19 +395,71 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
             <small>{showdown ? 'Paid' : 'Pot'}</small>
             <strong>{potShown}</strong>
           </div>
-          {secondsLeft != null && view.phase !== 'GAME_OVER' && !showdown ? (
-            <div className={`hs-clock${secondsLeft <= 5 ? ' is-low' : ''}`}>{secondsLeft}s</div>
+          {secondsLeft != null && !showdown && !prompt && view.phase !== 'ANTE_AND_ROLL' ? (
+            <div className={`hs-clock${secondsLeft <= 10 ? ' is-low' : ''}`}>{secondsLeft}s</div>
           ) : null}
-          {result ? (
-            <div className="hs-result" role="status">
-              <p className="hs-result-kicker">{streetName(view.phase)}</p>
-              <p className="hs-result-title">{result.title}</p>
-              <p className="hs-result-why">{result.reason}</p>
+          {callout ? (
+            <div key={calloutKey} className={`hs-callout is-${callout.tone}`} role="status">
+              <span className="hs-callout-who">{callout.who}</span>
+              <strong>{callout.what}</strong>
+              <small>{callout.detail}</small>
             </div>
           ) : null}
         </div>
 
-        <SeatPod player={me} view={view} mine size="lg" freshIds={freshIds} />
+        <SeatPod
+          player={me}
+          view={view}
+          mine
+          size="lg"
+          freshIds={freshIds}
+          revealed={revealedSeats.has(me.seatIndex)}
+          winnerShown={winnerShown}
+        />
+
+        {showdown ? (
+          <div className="hs-showdown" role="status" aria-live="polite">
+            <div className="hs-showdown-card">
+              <p className="hs-result-kicker">
+                {streetName(view.phase)} · Limit {view.targetLimit}
+              </p>
+              <ol className="hs-reveal">
+                {lines.map((l, i) => {
+                  const won = winnerShown && view.lastWinners.some((w) => w.seatIndex === l.seat)
+                  const shown = i < step
+                  return (
+                    <li
+                      key={l.seat}
+                      className={`is-${shown ? l.tone : 'wait'}${won ? ' is-won' : ''}`}
+                      aria-label={shown ? l.text : `${l.name} not revealed yet`}
+                    >
+                      <span>{l.name}</span>
+                      <b>
+                        {!shown
+                          ? '…'
+                          : l.tone === 'fold'
+                            ? 'Folded'
+                            : `${l.name === 'You' ? 'have' : 'has'} ${l.sum}${l.tone === 'bust' ? ' · Bust' : '!'}`}
+                      </b>
+                    </li>
+                  )
+                })}
+              </ol>
+              <div className={`hs-winner${winner ? ' is-in' : ''}`}>
+                {winner ? (
+                  <>
+                    <p className="hs-winner-kicker">Winner</p>
+                    <p className="hs-winner-title">{winner.title}</p>
+                    <p className="hs-winner-amount">{winner.amount}</p>
+                    <p className="hs-result-why">{winner.reason}</p>
+                  </>
+                ) : (
+                  <p className="hs-result-why">Revealing hands…</p>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <section className="hs-dock">
@@ -411,7 +514,24 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
           </div>
         </div>
 
-        <div className={`hs-play${(betting || view.phase === 'HIT_STAY') && myTurn ? ' is-live' : ''}`}>
+        <div className={`hs-play${prompt ? ' is-live' : ''}`}>
+          {prompt && secondsLeft != null ? (
+            <div className={`hs-turn${secondsLeft <= 10 ? ' is-low' : ''}`}>
+              <div className="hs-turn-count" role="timer" aria-label={`${secondsLeft} seconds left`}>
+                {secondsLeft}
+                <small>sec</small>
+              </div>
+              <div className="hs-turn-copy">
+                <strong>{prompt.title}</strong>
+                <span>
+                  {secondsLeft <= 10 ? 'Hurry! ' : ''}When time runs out, {prompt.fallback}.
+                </span>
+                <i className="hs-turn-bar" aria-hidden>
+                  <i style={{ width: `${Math.min(100, (msLeft / prompt.totalMs) * 100)}%` }} />
+                </i>
+              </div>
+            </div>
+          ) : null}
           <p className="hs-msg" role="status">
             {error || phaseHint(view, myTurn, canCheck, callNeed)}
           </p>
@@ -508,22 +628,6 @@ export function HitStayBoard({ state, localUuid, onMove, onNewMatch, onLeave, er
   )
 }
 
-function resultCopy(view: ClientRoomState): { title: string; reason: string } | null {
-  if (!isShowdownPhase(view.phase)) return null
-  if (view.lastWinners.length === 0) return null
-  const names = view.lastWinners.map((w) => {
-    const name = view.players.find((p) => p.seatIndex === w.seatIndex)?.displayName ?? 'Player'
-    const verb = name === 'You' ? 'win' : 'wins'
-    return `${name} ${verb} ${w.amount}`
-  })
-  const title =
-    view.lastWinners.length === 1 ? names[0]! : `Chop · ${names.join(' · ')}`
-  return {
-    title,
-    reason: view.lastWinners[0]?.reason || 'Pot awarded',
-  }
-}
-
 function phaseHint(
   view: ClientRoomState,
   myTurn: boolean,
@@ -541,7 +645,7 @@ function phaseHint(
   if (view.phase === 'BETTING_1' || view.phase === 'BETTING_2') {
     if (!myTurn) return actor ? `Waiting on ${actor} to bet.` : 'Waiting on the next bet.'
     const capped = view.tableHighBet >= view.shortestStackCap
-    if (canCheck) return 'Nothing more to match. Check, or add chips — your ante already counts.'
+    if (canCheck) return capped ? 'Betting is at the cap. Check to continue.' : 'Check, or add chips on top of what you have in.'
     return capped
       ? `The table total is ${view.tableHighBet} — add ${callNeed} to match, or fold.`
       : `The table total is ${view.tableHighBet} — add ${callNeed} to match, raise, or fold.`
