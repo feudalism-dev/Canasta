@@ -35,7 +35,7 @@ export function ParkedHud({ boot }: { boot: SlBootstrap }) {
                     : boot.family === 'warfront'
                       ? ' (Warfront)'
                     : boot.family === 'canasta'
-                      ? ' (Hand &amp; Foot / Canasta)'
+                      ? ' (Hand & Foot / Canasta)'
                       : ''}
             . This HUD is on standby so you do not also play from the table.
           </p>

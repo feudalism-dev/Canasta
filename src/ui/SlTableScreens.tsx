@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HouseRules, Variant } from '../core/types'
 import {
+  familyAdSrc,
   familyHintPresent,
+  GAME_FAMILIES,
   familyLabel,
   parseEntitlements,
   resolveTableFamily,
@@ -26,10 +28,16 @@ import { GreedySetup } from './GreedySetup'
 import type { GreedyConfig } from '../core/greedy/engine'
 import { greedyRoster } from '../core/greedy/roster'
 import type { CodeMasterHouse, CodeMasterVariant } from '../core/codemaster/types'
-import { chairsFromOccupants, matchupSentence, type Occupant } from '../core/tableSeating'
+import { chairsFromOccupants, freeForAllBots, matchupSentence, type Occupant } from '../core/tableSeating'
+import { ichiTip } from '../core/ichi/variants'
+import { skippoTip } from '../core/skippo/variants'
+import { phaseItTip } from '../core/phaseit/variants'
+import { yotsyTip } from '../core/yotsy/variants'
+import '../styles/lobby.css'
 import { HandAndFootHouseFields, HouseRulesPreview } from './HouseFields'
 import { BetaVariantNotice } from './BetaVariantNotice'
-import { VariantSelect } from './VariantSelect'
+import { variantOptions } from '../core/variants'
+import { VariantChoices } from './VariantChoices'
 import { RummyVariantSelect } from './RummyVariantSelect'
 import { TrickVariantSelect } from './TrickVariantSelect'
 import { IchiVariantSelect } from './IchiVariantSelect'
@@ -64,6 +72,32 @@ import {
   tableSetFamily,
   type TableStatus,
 } from '../sl/tableApi'
+
+const LEFT_ROOM_KEY = 'cn_left_room'
+
+function leftRoom(): string {
+  try {
+    return sessionStorage.getItem(LEFT_ROOM_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function rememberLeftRoom(code: string) {
+  try {
+    sessionStorage.setItem(LEFT_ROOM_KEY, code)
+  } catch {
+    /* private mode / CEF */
+  }
+}
+
+function forgetLeftRoom() {
+  try {
+    sessionStorage.removeItem(LEFT_ROOM_KEY)
+  } catch {
+    /* private mode / CEF */
+  }
+}
 
 type Props = {
   boot: SlBootstrap
@@ -264,6 +298,9 @@ export function SlTableScreens({
   const enterLock = useRef(false)
   const browserClaimLock = useRef(false)
   const loadedHouseRef = useRef('')
+  const autoJoined = useRef('')
+  const pollErr = useRef('')
+  const [joining, setJoining] = useState(false)
 
   useEffect(() => {
     if (!isHouseRulesHandAndFoot(variant)) return
@@ -316,7 +353,7 @@ export function SlTableScreens({
     setTable(st)
     if (!st.ok) throw new Error(st.error || 'Enter failed')
     setEntered(true)
-    setStatus(seatedBrowser ? 'Browser match — linked to your table seat.' : 'Seated — this HUD drives the table.')
+    setStatus(seatedBrowser ? 'Browser connected to your seat.' : 'You’re seated.')
   }
 
   const refresh = async () => {
@@ -324,9 +361,17 @@ export function SlTableScreens({
     try {
       const st = await tableStatus(boot.slCap, boot.uid, boot.seat)
       setTable(st)
-      setErr(st.ok ? '' : st.error || 'Table error')
+      if (!st.ok) {
+        pollErr.current = st.error || 'Table error'
+        setErr(pollErr.current)
+      } else if (pollErr.current) {
+        const stale = pollErr.current
+        pollErr.current = ''
+        setErr((cur) => (cur === stale ? '' : cur))
+      }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Cannot reach table')
+      pollErr.current = e instanceof Error ? e.message : 'Cannot reach table'
+      setErr(pollErr.current)
     }
   }
 
@@ -456,822 +501,361 @@ export function SlTableScreens({
       ? { bots: Object.fromEntries(greedySeats.filter((r) => r.isBot).map((r) => [r.seat, r.name])) }
       : undefined
   const hitstayNames = hitstayRoster.map((r) => (r.isBot ? `${r.displayName} (bot)` : r.displayName))
+  const ffaCount =
+    isRummyTable ? (rummyVariant === 'gin' || rummyVariant === 'oklahoma' ? 2 : rummyPlayerCount)
+    : isTrickTable && (trickVariant === 'hearts' || trickVariant === 'ohhell') ? trickPlayerCount
+    : isIchiTable ? ichiPlayerCount
+    : isSkippoTable && skippoVariant !== 'partners' ? skippoPlayerCount
+    : isPhaseitTable ? phaseitPlayerCount
+    : isYotsyTable ? yotsyPlayerCount
+    : isRowshamboTable ? rowshamboPlayerCount
+    : isBattlefleetTable && battlefleetMode === 'ffa' ? battlefleetPlayerCount
+    : isWarfrontTable && warfrontAlign === 'ffa' ? warfrontPlayerCount
+    : isCodemasterTable ? codemasterPlayerCount
+    : 0
+  const ffaBots = ffaCount
+    ? freeForAllBots(seating, hitstayMp && !isCodemasterTable ? Math.max(2, ffaCount) : ffaCount)
+    : null
+  const ffa = hitstayFfa ?? (ffaBots ? { bots: ffaBots } : undefined)
+  const ffaHumans = seating.filter((o) => o.seat >= 0 && o.seat < 4).length
+  const ffaTotal = ffaHumans + Object.keys(ffaBots ?? {}).length
   const matchup = isGreedyTable
     ? `Free-for-all with ${greedyNames.length} players: ${greedyNames.join(', ')}.`
     : isHitstayTable
     ? `Free-for-all with ${hitstayNames.length} players: ${hitstayNames.join(', ')}.`
+    : ffaBots
+    ? ffaTotal === 1
+      ? 'Just you at the table.'
+      : ffaTotal === ffaHumans
+        ? `Free-for-all with ${ffaTotal} players.`
+        : `Free-for-all with ${ffaTotal} players: ${ffaHumans} human${ffaHumans === 1 ? '' : 's'} and ${ffaTotal - ffaHumans} computer${ffaTotal - ffaHumans === 1 ? '' : 's'}.`
     : matchupSentence(chairsFromOccupants(seating, youSeat), youSeat)
+
+  const twoToFour = [2, 3, 4]
+  const ginOnly = rummyVariant === 'gin' || rummyVariant === 'oklahoma'
+  const seatCount = isRummyTable
+    ? { value: ginOnly ? 2 : rummyPlayerCount, options: ginOnly ? [2] : twoToFour, locked: ginOnly, onChange: onRummyPlayerCount }
+    : isTrickTable && (trickVariant === 'hearts' || trickVariant === 'ohhell')
+      ? { value: trickPlayerCount, options: twoToFour, locked: false, onChange: onTrickPlayerCount }
+      : isIchiTable
+        ? { value: ichiPlayerCount, options: twoToFour, locked: false, onChange: onIchiPlayerCount }
+        : isSkippoTable
+          ? {
+              value: skippoVariant === 'partners' ? 4 : skippoPlayerCount,
+              options: skippoVariant === 'partners' ? [4] : twoToFour,
+              locked: skippoVariant === 'partners',
+              onChange: onSkippoPlayerCount,
+            }
+          : isPhaseitTable
+            ? { value: phaseitPlayerCount, options: twoToFour, locked: false, onChange: onPhaseitPlayerCount }
+            : isYotsyTable
+              ? { value: yotsyPlayerCount, options: [1, 2, 3, 4], locked: false, onChange: onYotsyPlayerCount }
+              : isRowshamboTable
+                ? { value: rowshamboPlayerCount, options: twoToFour, locked: false, onChange: onRowshamboPlayerCount }
+                : null
+
+  const rulesNote = isRummyTable
+    ? rummyVariant === 'gin'
+      ? 'Always 2 players. Knock with 10 or less deadwood. Highest score wins at 100.'
+      : rummyVariant === 'oklahoma'
+        ? 'Always 2 players. The upcard sets the knock limit. Highest score wins at 150.'
+        : rummyVariant === 'rummy500'
+          ? 'Meld to 500. Tap any discard card to take it and everything above it.'
+          : rummyVariant === 'kalooki'
+            ? 'Two decks with jokers over 9 hands. The lowest score wins.'
+            : 'Everyone plays for themselves.'
+    : isTrickTable
+      ? trickVariant === 'hearts'
+        ? 'Avoid hearts and the queen of spades. The lowest score wins.'
+        : trickVariant === 'ohhell'
+          ? 'Bid the exact number of tricks you will take.'
+          : trickVariant === 'rooster'
+            ? 'Two teams of partners. Use the nest and trump to reach 300.'
+            : trickVariant === 'spades'
+              ? 'Two teams of partners. Bid your tricks or Nil, and watch your bags on the way to 500.'
+              : trickVariant === 'euchre'
+                ? 'Two teams of partners with a short deck. First team to 10 wins.'
+                : 'Pick a game to play.'
+      : isIchiTable
+        ? ichiTip(ichiVariant)
+        : isSkippoTable
+          ? skippoTip(skippoVariant)
+          : isPhaseitTable
+            ? phaseItTip(phaseitVariant)
+            : isYotsyTable
+              ? yotsyTip(yotsyVariant)
+              : isRowshamboTable
+                ? `First to ${rowshamboPlayTo}. ${rowShamBoTip(rowshamboVariant)}`
+                : ''
+
+  const blurb = !familyKnown
+    ? 'Connecting to this table…'
+    : isRummyTable ? 'Build sets and runs to empty your hand.'
+    : isTrickTable ? 'Win the tricks you need, or dodge the ones you don’t.'
+    : isIchiTable ? 'Match colors and symbols and empty your hand first.'
+    : isSkippoTable ? 'Build from 1 to 12 and empty your stock pile.'
+    : isPhaseitTable ? 'Race through the phases one hand at a time.'
+    : isYotsyTable ? 'Roll five dice and fill your scorecard.'
+    : isRowshamboTable ? 'Pick your move and see who comes out on top.'
+    : isBattlefleetTable ? 'Command your fleet in a naval battle.'
+    : isWarfrontTable ? 'Capture ground and lead your army to victory.'
+    : isCodemasterTable ? 'Crack the secret code in as few guesses as you can.'
+    : isHitstayTable ? 'Bet chips and get closest to the limit.'
+    : isGreedyTable ? 'Push your luck with six dice.'
+    : 'Build books, make canastas and go out as a team.'
+
+  const modeLabel =
+    mode === 'idle' ? 'Open table'
+    : mode === 'lobby' ? 'Multiplayer lobby'
+    : mode === 'match' ? 'Match in progress'
+    : mode === 'solo' ? 'Solo game in progress'
+    : 'Table busy'
+
+  const startNote = canResumeMatch
+    ? 'You have a paused game here for about 60 seconds. Resume it, or abandon it to start over.'
+    : isCodemasterTable
+      ? canCreate
+        ? 'Code Master is solo only for now. Other players need to leave the table before you can start.'
+        : 'Code Master is solo only for now.'
+      : canCreate
+        ? 'Host a lobby and the other players at this table join it automatically.'
+        : canSolo
+          ? 'Computers fill the empty seats. When another player sits down, you can create a multiplayer match.'
+          : tableBusy && !showMpLobby
+            ? 'A new game can start once this table is free.'
+            : ''
+
+  const hostName =
+    (table?.roster || []).find((r) => r.uid.toLowerCase() === (table?.hostUid || '').toLowerCase())?.name ||
+    peerLobby.find((p) => p.isHost)?.name ||
+    'The host'
+  const isGuest = showMpLobby && !iAmHost && !isPeerHost
+  const roomCode = table?.roomCode || ''
+  const wasLeft = Boolean(roomCode) && leftRoom() === roomCode
+  const pendingJoin = (table?.roster || []).filter((r) => r.seat >= 0 && !r.joined).map((r) => r.name)
+  const waitingOn = peerLobby.filter((p) => !p.ready && p !== myPeer).map((p) => p.name)
+  const lobbyNote = pendingJoin.length
+    ? `Waiting for ${pendingJoin.join(', ')} to join.`
+    : waitingOn.length
+      ? `Waiting for ${waitingOn.join(', ')} to get ready.`
+      : iAmReady && isGuest
+        ? `Waiting for ${hostName} to start the match.`
+        : allPeersReady && iAmHost
+          ? 'Everyone is ready.'
+          : ''
+
+  const joinLobby = async (auto: boolean) => {
+    setBusy(true)
+    setJoining(true)
+    setErr('')
+    forgetLeftRoom()
+    autoJoined.current = roomCode
+    try {
+      const st = await tableJoin(boot.slCap, boot.uid, youSeat)
+      if (!st.ok) throw new Error(st.error || 'Join failed')
+      setTable(st)
+      const code = st.roomCode || roomCode
+      try {
+        // The host may still be opening the room right after creating it.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await onJoinedMp(code, st)
+            break
+          } catch (peerErr) {
+            if (!auto || attempt >= 2) throw peerErr
+            await new Promise((r) => window.setTimeout(r, 1500))
+          }
+        }
+        setStatus(`Joined ${hostName}’s lobby.`)
+      } catch (peerErr) {
+        setErr(
+          `${peerErr instanceof Error ? peerErr.message : 'Couldn’t connect to the host.'} Try reconnecting or Play match in browser.`,
+        )
+        setStatus(`Joined room ${code}`)
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Join failed')
+    } finally {
+      setJoining(false)
+      setBusy(false)
+    }
+  }
+
+  const canAutoJoin =
+    canJoin && Boolean(roomCode) && familyKnown && !busy && !peerLive && !canResumeMatch && !wasLeft && !isCodemasterTable
+  const joinRef = useRef(joinLobby)
+  joinRef.current = joinLobby
+  useEffect(() => {
+    if (!canAutoJoin || autoJoined.current === roomCode) return
+    const id = window.setTimeout(() => {
+      autoJoined.current = roomCode
+      void joinRef.current(true)
+    }, 800)
+    return () => window.clearTimeout(id)
+  }, [canAutoJoin, roomCode])
+
+  const lostLobby =
+    !seatedBrowser && entered && mode === 'lobby' && iJoined && !iAmHost && Boolean(roomCode) && familyKnown && !peerLive
+  const rejoinRef = useRef(onRejoinPeer)
+  rejoinRef.current = onRejoinPeer
+  useEffect(() => {
+    if (!lostLobby || busy || autoJoined.current === roomCode) return
+    const id = window.setTimeout(() => {
+      autoJoined.current = roomCode
+      setBusy(true)
+      setJoining(true)
+      void Promise.resolve(rejoinRef.current?.(roomCode.toUpperCase()))
+        .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Reconnect failed'))
+        .finally(() => {
+          setJoining(false)
+          setBusy(false)
+        })
+    }, 800)
+    return () => window.clearTimeout(id)
+  }, [lostLobby, busy, roomCode, setBusy])
+
+  const closedLobby =
+    !seatedBrowser && entered && Boolean(table?.ok) && mode === 'idle' && !roomCode && Boolean(peerRoomCode) && !peerHasState
+  const leaveRef = useRef(onLeaveLobby)
+  leaveRef.current = onLeaveLobby
+  useEffect(() => {
+    if (!closedLobby || busy) return
+    // Give a freshly created room a moment before treating the table as idle.
+    const id = window.setTimeout(() => {
+      void Promise.resolve(leaveRef.current?.())
+      setStatus('The lobby was closed.')
+    }, 3500)
+    return () => window.clearTimeout(id)
+  }, [closedLobby, busy, setStatus])
+
+  const connecting =
+    joining ||
+    (!busy && (canAutoJoin || lostLobby) && autoJoined.current !== roomCode) ||
+    (busy && !peerLive && iJoined)
 
   if (!entered) {
     return (
-      <div className="shell-menu">
-        <div className="menu-card">
-          <p className="brand-kicker">Table · Seat {boot.seat >= 0 ? boot.seat + 1 : '?'}</p>
-          <h1>Table</h1>
-          <p>Waiting for the table handshake…</p>
-          {err ? <p className="error">{err}</p> : null}
+      <div className="lb-root">
+        <section className="lb-panel lb-wait">
+          <p className="brand-kicker">Seat {boot.seat >= 0 ? boot.seat + 1 : '?'}</p>
+          <h1>Taking your seat</h1>
+          <p>Connecting to the table…</p>
+          {err ? <p className="error" role="alert">{err}</p> : null}
           <button
             type="button"
-            className="btn primary"
+            className="btn secondary"
             disabled={busy || !boot.slCap}
             onClick={() => {
               enterLock.current = false
               void enterTable(displayName).catch((e) => setErr(e instanceof Error ? e.message : 'Enter failed'))
             }}
           >
-            Retry enter
+            Try again
           </button>
-        </div>
+        </section>
       </div>
     )
   }
 
   if (hubPicking) {
+    const ownedList = GAME_FAMILIES.filter((g) => ownedFamilies.has(g))
     return (
-      <div className="shell-menu">
-        <div className="menu-card game-picker-shell">
-          <p className="brand-kicker">
-            Seat {youSeat + 1} · Game selection
-            {seatedBrowser ? ' · browser' : ''}
-          </p>
-          <h1>Choose a game</h1>
-          <p className="muted">
-            Tap a game you own. Gray cards are not registered for this table owner yet.
-          </p>
-          {err ? <p className="error">{err}</p> : null}
-          <GamePicker
-            owned={ownedFamilies}
-            busy={busy}
-            onLockedPick={(fam) => {
-              setErr(
-                `${familyLabel(fam)} is not registered for this table owner yet. ` +
-                  `Wear a Register box with GRANT_FAMILY set to "${fam}", complete registration, ` +
-                  `then use Refresh entitlements (or re-sit).`,
-              )
-            }}
-            onPick={(fam) => {
-              void (async () => {
-                setBusy(true)
-                setErr('')
-                try {
-                  const st = await tableSetFamily(boot.slCap, boot.uid, youSeat, fam)
-                  if (!st.ok) throw new Error(st.error || 'Could not select game')
-                  // Optimistic family: set_family responds with status that can lag LSD
-                  // by a tick, which used to flash Hand & Foot for Battle Fleet.
-                  setTable({ ...st, hub: true, family: fam })
-                  onFamily(fam)
-                  setStatus(`Selected ${familyLabel(fam)}`)
-                } catch (e) {
-                  setErr(e instanceof Error ? e.message : 'Could not select game')
-                } finally {
-                  setBusy(false)
-                }
-              })()
-            }}
-          />
-        </div>
+      <div className="lb-root">
+        <header className="lb-head">
+          <div className="lb-title">
+            <p className="brand-kicker">
+              Seat {youSeat + 1}
+              {seatedBrowser ? ' · Browser' : ''}
+            </p>
+            <h1>Choose a game</h1>
+            <p>{ownedList.length ? 'Pick a game for this table.' : 'No games are registered on this table yet.'}</p>
+          </div>
+        </header>
+        {err ? (
+          <div className="lb-alert error" role="alert">
+            <span>{err}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setErr('')}>
+              ×
+            </button>
+          </div>
+        ) : null}
+        <GamePicker
+          owned={ownedFamilies}
+          busy={busy}
+          onLockedPick={(fam) => {
+            setErr(`${familyLabel(fam)} isn’t registered on this table yet. The table owner can register it, then sit down again to refresh.`)
+          }}
+          onPick={(fam) => {
+            void (async () => {
+              setBusy(true)
+              setErr('')
+              try {
+                const st = await tableSetFamily(boot.slCap, boot.uid, youSeat, fam)
+                if (!st.ok) throw new Error(st.error || 'Could not select game')
+                // Optimistic family: set_family responds with status that can lag LSD
+                // by a tick, which used to flash Hand & Foot for Battle Fleet.
+                setTable({ ...st, hub: true, family: fam })
+                onFamily(fam)
+                setStatus(`Selected ${familyLabel(fam)}`)
+              } catch (e) {
+                setErr(e instanceof Error ? e.message : 'Could not select game')
+              } finally {
+                setBusy(false)
+              }
+            })()
+          }}
+        />
       </div>
     )
   }
 
   return (
-    <div className="shell-menu">
-      <div className="menu-card">
-        <p className="brand-kicker">
-          Seat {youSeat + 1} · {mode}
-          {seatedBrowser ? ' · browser' : ''}
-        </p>
-        <h1>
-          {!familyKnown
-            ? 'Table lobby'
-            : isRummyTable
-              ? 'Rummy'
-              : isTrickTable
-                ? 'Rooster'
-                : isIchiTable
-                  ? 'Ichi'
-                  : isSkippoTable
-                    ? 'Skippo'
-                    : isPhaseitTable
-                      ? 'Phase It'
-                      : isYotsyTable
-                        ? 'Yotsy'
-                        : isRowshamboTable
-                          ? 'Row! Sham! Bo!'
-                          : isBattlefleetTable
-                            ? 'Battle Fleet'
-                            : isWarfrontTable
-                              ? 'Warfront'
-                              : isCodemasterTable
-                                ? 'Code Master'
-                                : isHitstayTable
-                                  ? 'Hit, Stay'
-                                  : isGreedyTable
-                                    ? 'Greedy'
-                                    : 'Hand & Foot / Canasta'}
-        </h1>
-        {isHub && mode === 'idle' ? (
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={busy}
-            onClick={() => {
-              void (async () => {
-                setBusy(true)
-                setErr('')
-                try {
-                  const st = await tableSetFamily(boot.slCap, boot.uid, youSeat, null)
-                  if (!st.ok) throw new Error(st.error || 'Could not open game selection')
-                  setTable({ ...st, hub: true, family: '' })
-                  setStatus('Choose a game')
-                } catch (e) {
-                  setErr(e instanceof Error ? e.message : 'Could not open game selection')
-                } finally {
-                  setBusy(false)
-                }
-              })()
-            }}
-          >
-            All games
-          </button>
-        ) : null}
-        {!familyKnown ? (
-          <p className="muted">Connecting to this table…</p>
-        ) : isHub ? (
-          <p className="muted">Lobby for this parlor game. Use All games when idle to switch.</p>
-        ) : isRummyTable ? (
-          <p className="muted">This table is locked to the Rummy family (creator SKU).</p>
-        ) : isTrickTable ? (
-          <p className="muted">This table is locked to the Rooster family (Rooster, Hearts, Spades…).</p>
-        ) : isIchiTable ? (
-          <p className="muted">This table is locked to the Ichi family (creator SKU).</p>
-        ) : isSkippoTable ? (
-          <p className="muted">This table is locked to the Skippo family (creator SKU).</p>
-        ) : isPhaseitTable ? (
-          <p className="muted">This table is locked to the Phase It family (creator SKU).</p>
-        ) : isYotsyTable ? (
-          <p className="muted">This table is locked to the Yotsy family (creator SKU).</p>
-        ) : isRowshamboTable ? (
-          <p className="muted">This table is locked to the Row! Sham! Bo! family (creator SKU).</p>
-        ) : isBattlefleetTable ? (
-          <p className="muted">Battle Fleet — naval strategy. Use All games when idle to switch.</p>
-        ) : isWarfrontTable ? (
-          <p className="muted">Warfront — theater command. Use All games when idle to switch.</p>
-        ) : isCodemasterTable ? (
-          <p className="muted">Code Master — crack the code. Use All games when idle to switch.</p>
-        ) : isHitstayTable ? (
-          <p className="muted">Hit, Stay — closest to the limit. Use All games when idle to switch.</p>
-        ) : isGreedyTable ? (
-          <p className="muted">Greedy — push your luck with six dice.</p>
-        ) : null}
-        <label>
-          Name
-          <input value={displayName} onChange={(e) => onNameChange(e.target.value)} />
-        </label>
-        {isRummyTable ? (
-          <RummyVariantSelect value={rummyVariant} disabled={!canEditRules} onChange={onRummyVariant} />
-        ) : isTrickTable ? (
-          <TrickVariantSelect value={trickVariant} disabled={!canEditRules} onChange={onTrickVariant} />
-        ) : isIchiTable ? (
-          <IchiVariantSelect value={ichiVariant} disabled={!canEditRules} onChange={onIchiVariant} />
-        ) : isSkippoTable ? (
-          <SkippoVariantSelect value={skippoVariant} disabled={!canEditRules} onChange={onSkippoVariant} />
-        ) : isPhaseitTable ? (
-          <PhaseItVariantSelect value={phaseitVariant} disabled={!canEditRules} onChange={onPhaseitVariant} />
-        ) : isYotsyTable ? (
-          <YotsyVariantSelect value={yotsyVariant} disabled={!canEditRules} onChange={onYotsyVariant} />
-        ) : isRowshamboTable ? (
-          <RowShamBoVariantSelect
-            value={rowshamboVariant}
-            playTo={rowshamboPlayTo}
-            disabled={!canEditRules}
-            onChange={onRowshamboVariant}
-            onPlayTo={onRowshamboPlayTo}
-          />
-        ) : isBattlefleetTable ? (
-          <BattleFleetSetup
-            playerCount={battlefleetPlayerCount}
-            onPlayerCount={onBattlefleetPlayerCount}
-            mode={battlefleetMode}
-            onMode={onBattlefleetMode}
-            difficulty={battlefleetDifficulty}
-            onDifficulty={onBattlefleetDifficulty}
-            disabled={!canEditRules || seatedBrowser}
-            busy={busy}
-            onStartSolo={() => void onStartSolo()}
-          />
-        ) : isWarfrontTable ? (
-          <WarfrontSetup
-            playerCount={warfrontPlayerCount}
-            onPlayerCount={onWarfrontPlayerCount}
-            theater={warfrontTheater}
-            onTheater={onWarfrontTheater}
-            align={warfrontAlign}
-            onAlign={onWarfrontAlign}
-            difficulty={warfrontDifficulty}
-            onDifficulty={onWarfrontDifficulty}
-            disabled={!canEditRules || seatedBrowser}
-            busy={busy}
-            onStartSolo={() => void onStartSolo()}
-          />
-        ) : isCodemasterTable ? (
-          <CodeMasterSetup
-            playerCount={codemasterPlayerCount}
-            onPlayerCount={onCodemasterPlayerCount}
-            variant={codemasterVariant}
-            onVariant={onCodemasterVariant}
-            house={codemasterHouse}
-            onHouse={onCodemasterHouse}
-            disabled={!canEditRules || seatedBrowser}
-            busy={busy}
-            onStartSolo={() => void onStartSolo()}
-          />
-        ) : isGreedyTable ? (
-          <GreedySetup
-            config={greedy.config}
-            onConfig={(c) => greedy.onChange(c, greedy.bots)}
-            playerCount={greedy.players}
-            onPlayerCount={greedy.onPlayers}
-            multiplayer={
-              hitstayMp
-                ? { humans: hitstayHumans, bots: greedy.bots, onBots: (n) => greedy.onChange(greedy.config, n) }
-                : undefined
-            }
-            disabled={!canEditRules || seatedBrowser}
-          />
-        ) : isHitstayTable ? (
-          <HitStaySetup
-            playerCount={hitstayPlayerCount}
-            onPlayerCount={onHitstayPlayerCount}
-            extraBot={hitstayExtraBot}
-            onExtraBot={onHitstayExtraBot}
-            multiplayer={hitstayMp ? { humans: hitstayHumans, bots: hitstayBots, onBots: onHitstayBots } : undefined}
-            disabled={!canEditRules || seatedBrowser}
-            busy={busy}
-            onStartSolo={canSolo ? () => void onStartSolo() : undefined}
-          />
-        ) : (
-          <label>
-            Game
-            <VariantSelect value={variant} disabled={!canEditRules} onChange={(next) => {
-                onVariant(next)
-                if (isHouseRulesHandAndFoot(next) && table?.house) {
-                  const decoded = decodeHouseCompact(table.house)
-                  if (decoded) onHouse(decoded)
-                }
-              }}
-            />
-          </label>
-        )}
-        {!canEditRules ? (
-          <p className="muted">
-            {mode === 'match'
-              ? 'Game choice is locked while a match is running.'
-              : mode === 'solo'
-                ? 'Table is still locked from a previous solo game — Free table below, then change game.'
-                : mode === 'lobby'
-                  ? 'Only the lobby host can change the game until the match starts.'
-                  : 'Game choice is locked for this table state.'}
+    <div className="lb-root">
+      <header className="lb-head">
+        {familyKnown ? <img className="lb-art" src={familyAdSrc(family)} alt="" draggable={false} /> : null}
+        <div className="lb-title">
+          <p className="brand-kicker">
+            Seat {youSeat + 1} · {modeLabel}
+            {seatedBrowser ? ' · Browser' : ''}
           </p>
-        ) : null}
-        {isCanastaTable && isBetaVariant(variant) ? <BetaVariantNotice compact /> : null}
-        {isCanastaTable && isSambaFamily(variant) ? <HouseRulesPreview house={house} variant={variant} /> : null}
-        {!seatedBrowser && isCanastaTable ? (
-          <>
-            <label className="check">
-              <input type="checkbox" checked={partnership} onChange={(e) => onPartnership(e.target.checked)} />
-              Solo with AI partner (4 hands)
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={coachTips}
-                onChange={(e) => onCoachTips?.(e.target.checked)}
-              />
-              Coach — tips on how to play
-            </label>
-          </>
-        ) : null}
-        {!seatedBrowser && isRummyTable ? (
-          <>
-            <label>
-              Players at the table (you + bots in empty seats)
-              <select
-                value={rummyVariant === 'gin' || rummyVariant === 'oklahoma' ? 2 : rummyPlayerCount}
-                disabled={!canEditRules || rummyVariant === 'gin' || rummyVariant === 'oklahoma'}
-                onChange={(e) => onRummyPlayerCount(Number(e.target.value))}
-              >
-                <option value={2}>2 — you + 1 bot</option>
-                {rummyVariant !== 'gin' && rummyVariant !== 'oklahoma' ? (
-                  <>
-                    <option value={3}>3 — you + 2 bots</option>
-                    <option value={4}>4 — you + 3 bots</option>
-                  </>
-                ) : null}
-              </select>
-            </label>
-            <p className="muted">
-              {rummyVariant === 'gin'
-                ? 'Gin Rummy is always 2 players. Knock with ≤10 deadwood; first to 100 (highest) wins.'
-                : rummyVariant === 'oklahoma'
-                  ? 'Oklahoma Gin is always 2 players. Knock limit comes from the upcard; play to 150 (highest).'
-                  : rummyVariant === 'rummy500'
-                    ? 'Rummy 500: meld scoring to 500 (highest). Tap any discard card to take it and everything above.'
-                    : rummyVariant === 'kalooki'
-                      ? 'Kalooki (open): 2 decks + jokers, 9 hands — lowest score wins. Free-for-all.'
-                      : 'Standard Rummy is free-for-all (no partners). Multiplayer: empty chairs are bots; humans Join their seat.'}
-            </p>
-          </>
-        ) : null}
-        {!seatedBrowser && isTrickTable ? (
-          <>
-            {trickVariant === 'hearts' || trickVariant === 'ohhell' ? (
-              <label>
-                Players at the table (humans + bots in empty seats)
-                <select
-                  value={trickPlayerCount}
-                  disabled={!canEditRules}
-                  onChange={(e) => onTrickPlayerCount(Number(e.target.value))}
-                >
-                  <option value={2}>2 — 1v1 bot (solo) or 2 humans</option>
-                  <option value={3}>3 — 1v2 bots, or 2 humans + 1 bot</option>
-                  <option value={4}>4 — 1v3 / 2v2 / 3v1 bots, or 4 humans</option>
-                </select>
-              </label>
-            ) : null}
-            <p className="muted">
-              {trickVariant === 'hearts'
-                ? `Hearts (${trickPlayerCount} seats): empty chairs become bots.`
-                : trickVariant === 'ohhell'
-                  ? `Oh Hell (${trickPlayerCount} seats): bid exact tricks; empty chairs are bots.`
-                  : trickVariant === 'rooster'
-                    ? 'Rooster is always 4 — partners across. Nest, trump, to 300.'
-                    : trickVariant === 'spades'
-                      ? 'Spades is always 4 — partners across. Bid tricks / Nil / bags, to 500.'
-                      : trickVariant === 'euchre'
-                        ? 'Euchre is always 4 — partners across. Short deck, to 10.'
-                        : 'Pick a ready trick game to play.'}
-            </p>
-          </>
-        ) : null}
-        {!seatedBrowser && isIchiTable ? (
-          <>
-            <label>
-              Players at the table (humans + bots in empty seats)
-              <select
-                value={ichiPlayerCount}
-                disabled={!canEditRules}
-                onChange={(e) => onIchiPlayerCount(Number(e.target.value))}
-              >
-                <option value={2}>2 — 1v1 bot (solo) or 2 humans</option>
-                <option value={3}>3 — 1v2 bots, or 2 humans + 1 bot</option>
-                <option value={4}>4 — 1v3 / 2v2 / 3v1 bots, or 4 humans</option>
-              </select>
-            </label>
-            <p className="muted">
-              {ichiPlayerCount} seats · Ichi color cards (no suits). Empty chairs become bots.
-              Pick a ready variant above — Classic / Flip to 500; Eights / Twin Piles / Switch to 200;
-              Palace first to 3 hand wins.
-            </p>
-          </>
-        ) : null}
-        {!seatedBrowser && isSkippoTable ? (
-          <>
-            <label>
-              Players at the table (humans + bots in empty seats)
-              <select
-                value={skippoVariant === 'partners' ? 4 : skippoPlayerCount}
-                disabled={!canEditRules || skippoVariant === 'partners'}
-                onChange={(e) => onSkippoPlayerCount(Number(e.target.value))}
-              >
-                <option value={2}>2 — 1v1 bot (solo) or 2 humans</option>
-                <option value={3}>3 — 1v2 bots, or 2 humans + 1 bot</option>
-                <option value={4}>4 — 1v3 / 2v2 / 3v1 bots, or 4 humans</option>
-              </select>
-            </label>
-            <p className="muted">
-              {skippoVariant === 'partners'
-                ? 'Partners is always 4 — sit across from your teammate. Empty chairs become bots.'
-                : skippoVariant === 'short'
-                  ? `${skippoPlayerCount} seats · stock 20 · match to 300. Empty chairs become bots.`
-                  : skippoVariant === 'jumpin'
-                    ? `${skippoPlayerCount} seats · jump in with exact ranks off-turn. Empty chairs become bots.`
-                    : `${skippoPlayerCount} seats · stock 30 · match to 500. Empty chairs become bots.`}
-            </p>
-          </>
-        ) : null}
-        {!seatedBrowser && isPhaseitTable ? (
-          <>
-            <label className="field">
-              <span>Players</span>
-              <select
-                value={phaseitPlayerCount}
-                disabled={!canEditRules}
-                onChange={(e) => onPhaseitPlayerCount(Number(e.target.value))}
-              >
-                <option value={2}>2</option>
-                <option value={3}>3</option>
-                <option value={4}>4</option>
-              </select>
-            </label>
-            <p className="muted">
-              {phaseitPlayerCount} seats · race through 10 phases. Empty chairs become bots.
-            </p>
-          </>
-        ) : null}
-{!seatedBrowser && isYotsyTable ? (
-          <>
-            <label className="field">
-              <span>Players</span>
-              <select
-                value={yotsyPlayerCount}
-                disabled={!canEditRules}
-                onChange={(e) => onYotsyPlayerCount(Number(e.target.value))}
-              >
-                <option value={1}>1 — practice</option>
-                <option value={2}>2</option>
-                <option value={3}>3</option>
-                <option value={4}>4</option>
-              </select>
-            </label>
-            <p className="muted">
-              {yotsyPlayerCount} seats · five dice ·{' '}
-              {yotsyVariant === 'kismet'
-                ? '15 boxes (Kismet)'
-                : yotsyVariant === 'yacht'
-                  ? '12 boxes (Yacht)'
-                  : yotsyVariant === 'generala'
-                    ? '11 boxes (Generala)'
-                    : '13 boxes'}
-              . Empty chairs become bots.
-            </p>
-          </>
-        ) : null}
-        {!seatedBrowser && isRowshamboTable ? (
-          <>
-            <label className="field">
-              <span>Players</span>
-              <select
-                value={rowshamboPlayerCount}
-                disabled={!canEditRules}
-                onChange={(e) => onRowshamboPlayerCount(Number(e.target.value))}
-              >
-                <option value={2}>2</option>
-                <option value={3}>3</option>
-                <option value={4}>4</option>
-              </select>
-            </label>
-            <p className="muted">
-              {rowshamboPlayerCount} seats · first to {rowshamboPlayTo}. {rowShamBoTip(rowshamboVariant)}{' '}
-              Empty chairs become bots.
-            </p>
-          </>
-        ) : null}
-        {isCanastaTable && isHouseRulesHandAndFoot(variant) ? (
-          <>
-            {showMpLobby && !rulesLocked ? (
-              <p className="muted">
-                {canEditRules
-                  ? 'Change house rules until Start. Any change clears Ready — everyone must Ready again to accept the current pack.'
-                  : 'Ready means you accept the house rules below. Use Not ready while debating; the host can Start when everyone is Ready.'}
-              </p>
-            ) : null}
-            <HouseRulesPreview house={house} variant={variant} />
-            <HandAndFootHouseFields
-              house={house}
-              editable={canEditRules}
-              onChange={onHouse}
-            />
-            {canEditRules && table?.ownerUid && table.ownerUid.toLowerCase() === boot.uid.toLowerCase() ? (
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={busy}
-                onClick={() => {
-                  void (async () => {
-                    setBusy(true)
-                    try {
-                      const st = await tableSaveHouse(
-                        boot.slCap,
-                        boot.uid,
-                        youSeat,
-                        encodeHouseCompact(normalizeHouse(house)),
-                      )
-                      if (!st.ok) throw new Error(st.error || 'Save failed')
-                      setTable(st)
-                      loadedHouseRef.current = encodeHouseCompact(normalizeHouse(house))
-                      setStatus('House rules saved on this table.')
-                    } catch (e) {
-                      setErr(e instanceof Error ? e.message : 'Save failed')
-                    } finally {
-                      setBusy(false)
-                    }
-                  })()
-                }}
-              >
-                Save house rules to table
-              </button>
-            ) : null}
-            {canEditRules &&
-            !(table?.ownerUid && table.ownerUid.toLowerCase() === boot.uid.toLowerCase()) ? (
-              <p className="muted">Tweaks apply to this match. Only the table owner can Save as the table default.</p>
-            ) : null}
-          </>
-        ) : null}
-        <SeatMap occupants={seating} youSeat={youSeat} ffa={hitstayFfa} />
-        <p className="muted">{matchup}</p>
-        {!seatedBrowser ? (
-          <>
-            {canResumeMatch && onResumeMatch ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy}
-                onClick={() => void onResumeMatch()}
-              >
-                Resume paused game
-              </button>
-            ) : null}
-            {canFreeTable || canResumeMatch ? (
-              <button
-                type="button"
-                className="btn secondary"
-                disabled={busy}
-                onClick={() => {
-                  void (async () => {
-                    setBusy(true)
-                    setErr('')
-                    try {
-                      clearMatchResume()
-                      if (boot.slCap) {
-                        const st = await tableEndGame(boot.slCap, boot.uid, youSeat)
-                        setTable(st)
-                        if (!st.ok) throw new Error(st.error || 'Could not free table')
-                      }
-                      setStatus('Table freed — pick a game and Play Solo.')
-                    } catch (e) {
-                      setErr(e instanceof Error ? e.message : 'Could not free table')
-                    } finally {
-                      setBusy(false)
-                    }
-                  })()
-                }}
-              >
-                {canResumeMatch ? 'Abandon paused game' : 'Free table'}
-              </button>
-            ) : null}
-            {canFreeTable && !canResumeMatch ? (
-              <p className="error">
-                {mode === 'solo'
-                  ? iAmSolo
-                    ? 'This table is locked in solo from an earlier game (Menu / HUD restart). Free table to play again.'
-                    : 'Another seat holds the solo lock. Free table if you are that player, or wait for them to finish.'
-                  : `Table mode is “${mode}” — free it before starting a new solo game.`}
-              </p>
-            ) : null}
-            <button
-              type="button"
-              className="btn primary"
-              disabled={!canSolo || busy || canResumeMatch}
-              onClick={() => void onStartSolo()}
-            >
-              Play Solo vs Computer
+          <h1>
+            {!familyKnown
+              ? 'Table lobby'
+              : isRummyTable
+                ? 'Rummy'
+                : isTrickTable
+                  ? 'Rooster'
+                  : isIchiTable
+                    ? 'Ichi'
+                    : isSkippoTable
+                      ? 'Skippo'
+                      : isPhaseitTable
+                        ? 'Phase It'
+                        : isYotsyTable
+                          ? 'Yotsy'
+                          : isRowshamboTable
+                            ? 'Row! Sham! Bo!'
+                            : isBattlefleetTable
+                              ? 'Battle Fleet'
+                              : isWarfrontTable
+                                ? 'Warfront'
+                                : isCodemasterTable
+                                  ? 'Code Master'
+                                  : isHitstayTable
+                                    ? 'Hit, Stay'
+                                    : isGreedyTable
+                                      ? 'Greedy'
+                                      : 'Hand & Foot / Canasta'}
+          </h1>
+          <p>{blurb}</p>
+        </div>
+        <div className="lb-head-actions">
+          {isCanastaTable && onHowToPlay ? (
+            <button type="button" className="btn ghost" onClick={onHowToPlay}>
+              How to Play
             </button>
-            <p className="muted">
-              {canResumeMatch
-                ? 'A game is paused for this seat (about 60 seconds). Resume it, or Abandon to start fresh.'
-                : !canSolo && tableBusy
-                  ? `Solo stays off while the table is “${mode}”.`
-                  : isTrickTable ||
-                      isIchiTable ||
-                      isSkippoTable ||
-                      isPhaseitTable ||
-                      isYotsyTable ||
-                      isRowshamboTable
-                    ? 'Solo fills empty seats with bots. Multiplayer: Create with 2+ humans, pick seat count, Start fills the rest with bots.'
-                    : isBattlefleetTable
-                      ? 'Solo fills empty seats with bots. Multiplayer: Create room, Ready up, host Starts — empty chairs become bots. Teams use opposite seats as partners.'
-                    : isWarfrontTable
-                      ? 'Solo fills empty seats with bots. Capture depots/ports for PP & VP. Multiplayer: Create room — empty chairs become bots. 2v2 uses opposite seats as partners.'
-                    : isCodemasterTable
-                      ? 'Solo races the secret code (bots fill extra seats). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
-                    : isGreedyTable
-                      ? 'Solo plays against bots. Multiplayer: Create with 2+ humans, add bots up to 4 players, Ready up, and the host starts.'
-                    : isHitstayTable
-                      ? 'Solo plays against bots. Multiplayer: Create with 2+ humans, add up to 3 bots, Ready up, and the host starts.'
-                    : isRummyTable
-                      ? 'Solo and multiplayer use your player count — empty chairs are computers.'
-                      : 'Multiplayer is always four hands. Seating picks teams — empty chairs are computers.'}
-            </p>
-          </>
-        ) : (
-          <p className="muted">You joined from a minted link. Stay seated in Second Life. Host plays on the HUD.</p>
-        )}
-        {canCreate ? (
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={
-              busy ||
-              (isTrickTable &&
-                !['hearts', 'rooster', 'spades', 'euchre', 'ohhell'].includes(trickVariant)) ||
-              (isIchiTable &&
-                !['classic', 'eights', 'dos', 'switch', 'palace', 'flip'].includes(ichiVariant)) ||
-              (isSkippoTable &&
-                !['classic', 'short', 'partners', 'jumpin'].includes(skippoVariant)) ||
-              (isPhaseitTable && !['classic', 'masters', 'sprint'].includes(phaseitVariant)) ||
-              (isYotsyTable &&
-                !['classic', 'kismet', 'yacht', 'generala'].includes(yotsyVariant)) ||
-              (isRowshamboTable &&
-                !rowShamBoVariantOptions().some((o) => o.value === rowshamboVariant && o.ready)) ||
-              isCodemasterTable
-            }
-            onClick={async () => {
-              setBusy(true)
-              try {
-                const st = await tableCreate(boot.slCap, boot.uid, youSeat)
-                if (!st.ok || !st.roomCode) throw new Error(st.error || 'Create failed')
-                await onCreatedMp(st.roomCode, st)
-                setStatus(`Room ${st.roomCode}`)
-              } catch (e) {
-                setErr(e instanceof Error ? e.message : 'Create failed')
-              } finally {
-                setBusy(false)
-              }
-            }}
-          >
-            Create Multiplayer
-          </button>
-        ) : null}
-        {canCreate && isCodemasterTable ? (
-          <p className="muted">Multiplayer rooms for Code Master are not wired yet — use Solo vs Computer.</p>
-        ) : null}
-        {canJoin && table?.roomCode ? (
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true)
-              try {
-                const st = await tableJoin(boot.slCap, boot.uid, youSeat)
-                if (!st.ok) throw new Error(st.error || 'Join failed')
-                setTable(st)
-                try {
-                  await onJoinedMp(st.roomCode || table.roomCode || '', st)
-                } catch (peerErr) {
-                  setErr(
-                    `${peerErr instanceof Error ? peerErr.message : 'Peer link failed'} — use Play match in browser.`,
-                  )
-                  setStatus(`Joined room ${st.roomCode || table.roomCode} (HUD peer failed)`)
-                  return
-                }
-              } catch (e) {
-                setErr(e instanceof Error ? e.message : 'Join failed')
-              } finally {
-                setBusy(false)
-              }
-            }}
-          >
-            Join {table.roomCode} as Player {youSeat + 1}
-          </button>
-        ) : null}
-        {showMpLobby ? (
-          <>
-            <p>
-              Room <strong>{peerRoomCode || table?.roomCode || boot.room}</strong>
-            </p>
-            <ul>
-              {(peerSeats || []).map((s) => (
-                <li key={s.id}>
-                  {s.isHost ? '[Host] ' : ''}
-                  {s.name}
-                  {s.ready ? ' — Ready ✓' : ' — Not ready'}
-                </li>
-              ))}
-            </ul>
-            {peerLive && !allPeersReady && !rulesLocked ? (
-              <p className="muted">
-                Waiting on Ready (rules acceptance): {notReadyNames.join(', ') || 'someone'}
-              </p>
-            ) : null}
-            {!peerLive && iJoined ? (
-              <p className="error">
-                {seatedBrowser
-                  ? 'Peer link not connected — Ready cannot sync. Fix WebRTC or ask the host to wait.'
-                  : 'Peer link not connected on this HUD. Use Play match in browser below.'}
-              </p>
-            ) : null}
-            {matchWithoutState ? (
-              <p className="error">
-                Match already started, but this page never received the game. Reconnect to the host peer.
-              </p>
-            ) : null}
-            {matchWithoutState ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy}
-                onClick={() => {
-                  void (async () => {
-                    const room = (peerRoomCode || table?.roomCode || boot.room || '').toUpperCase()
-                    if (!room) {
-                      setErr('No room code to reconnect')
-                      return
-                    }
-                    setBusy(true)
-                    setErr('')
-                    try {
-                      await onRejoinPeer?.(room)
-                      setStatus(`Reconnected · room ${room}`)
-                    } catch (e) {
-                      setErr(e instanceof Error ? e.message : 'Reconnect failed')
-                    } finally {
-                      setBusy(false)
-                    }
-                  })()
-                }}
-              >
-                Reconnect to match
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn secondary"
-              onClick={() => {
-                if (!peerLive) {
-                  setErr(
-                    seatedBrowser
-                      ? 'No peer link — Ready needs WebRTC to accept the house rules.'
-                      : 'No peer link — use Play match in browser to Ready up.',
-                  )
-                  return
-                }
-                onPeerReadyToggle?.(!iAmReady)
-              }}
-            >
-              {iAmReady ? 'Not ready' : 'Ready — accept these rules'}
-            </button>
-            {canMintBrowser ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={mintBusy}
-                onClick={() => {
-                  void (async () => {
-                    setMintBusy(true)
-                    setErr('')
-                    try {
-                      onDetachPeer?.()
-                      const st = await tableMintBrowser(boot.slCap, boot.uid, youSeat)
-                      if (!st.ok || !st.token) throw new Error(st.error || 'Mint failed')
-                      const room = (st.roomCode || table?.roomCode || '').toUpperCase()
-                      if (!room) throw new Error('No room code')
-                      setStatus('Opening browser match… HUD will park.')
-                      await openMatchInBrowser(boot, room, st.token, family)
-                    } catch (e) {
-                      setErr(e instanceof Error ? e.message : 'Mint failed')
-                    } finally {
-                      setMintBusy(false)
-                    }
-                  })()
-                }}
-              >
-                Play match in browser
-              </button>
-            ) : null}
-            {isPeerHost && iAmHost ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={!allPeersReady || busy}
-                onClick={async () => {
-                  if (!allPeersReady) {
-                    setErr(
-                      `Everyone must Ready first (accepts current house rules). Still waiting: ${notReadyNames.join(', ')}`,
-                    )
-                    return
-                  }
-                  const sitting = (table?.roster || []).filter((r) => r.seat >= 0)
-                  const notJoined = sitting.filter((r) => !r.joined)
-                  if (notJoined.length) {
-                    setErr(
-                      `${notJoined.map((r) => r.name).join(', ')} must Join before Start.${isHitstayTable || isGreedyTable ? '' : ' Switch seats first if the teams are wrong.'}`,
-                    )
-                    return
-                  }
-                  let latest = table || undefined
-                  if (boot.slCap) {
-                    latest = await tableStatus(boot.slCap, boot.uid, youSeat)
-                    setTable(latest)
-                    await tableStart(boot.slCap, boot.uid, youSeat)
-                  }
-                  await onHostStartMp(latest)
-                }}
-              >
-                Start Match
-              </button>
-            ) : null}
+          ) : null}
+          {isHub && mode === 'idle' ? (
             <button
               type="button"
               className="btn ghost"
@@ -1281,54 +865,554 @@ export function SlTableScreens({
                   setBusy(true)
                   setErr('')
                   try {
-                    await onLeaveLobby?.()
-                    if (boot.slCap) {
-                      await tableLeave(boot.slCap, boot.uid, youSeat)
-                      const enteredAgain = await tableEnter(boot.slCap, boot.uid, youSeat, displayName)
-                      setTable(enteredAgain)
-                      setStatus(
-                        enteredAgain.mode === 'lobby'
-                          ? 'Left the room — Join again when ready.'
-                          : 'Left the lobby.',
-                      )
-                    }
+                    const st = await tableSetFamily(boot.slCap, boot.uid, youSeat, null)
+                    if (!st.ok) throw new Error(st.error || 'Could not open game selection')
+                    setTable({ ...st, hub: true, family: '' })
+                    setStatus('Choose a game')
                   } catch (e) {
-                    setErr(e instanceof Error ? e.message : 'Leave failed')
+                    setErr(e instanceof Error ? e.message : 'Could not open game selection')
                   } finally {
                     setBusy(false)
                   }
                 })()
               }}
             >
-              Leave lobby
+              ← All games
             </button>
-          </>
-        ) : null}
-        {isCanastaTable && onHowToPlay ? (
-          <button type="button" className="btn ghost" onClick={onHowToPlay}>
-            How to Play
+          ) : null}
+        </div>
+      </header>
+
+      {err ? (
+        <div className="lb-alert error" role="alert">
+          <span>{err}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setErr('')}>
+            ×
           </button>
-        ) : null}
-        {isRummyTable ? (
-          <p className="muted">Rummy how-to comes with the full board polish.</p>
-        ) : null}
-        {isTrickTable ? (
-          <p className="muted">See Docs/RULES_HEARTS.md — Furware scores and the table-top MoAP update while you play.</p>
-        ) : null}
-        {isIchiTable ? (
-          <p className="muted">See Docs/RULES_ICHI.md — Furware scores and the table-top MoAP update while you play.</p>
-        ) : null}
-        {isSkippoTable ? (
-          <p className="muted">See Docs/RULES_SKIPPO.md — Furware scores and the table-top MoAP update while you play.</p>
-        ) : null}
-        {isPhaseitTable ? (
-          <p className="muted">See Docs/RULES_PHASEIT.md — Furware scores and the table-top MoAP update while you play.</p>
-        ) : null}
-{isYotsyTable ? (
-          <p className="muted">See Docs/RULES_YOTSY.md — Furware scores and the table-top MoAP update while you play.</p>
-        ) : null}
-        {status ? <p className="muted">{status}</p> : null}
-        {err ? <p className="error">{err}</p> : null}
+        </div>
+      ) : null}
+
+      <div className="lb-grid">
+        <section className="lb-panel lb-setup" aria-labelledby="lb-setup-title">
+          <h2 id="lb-setup-title">{isGuest ? `${hostName}’s game` : 'Game setup'}</h2>
+          {isGuest && !peerLive ? (
+            <p className="lb-note">
+              {connecting
+                ? `Joining ${hostName}’s lobby…`
+                : canJoin
+                  ? `Join ${hostName}’s lobby to see the rules they picked.`
+                  : 'Reconnect to see the rules for this match.'}
+            </p>
+          ) : (
+          <div className={isGuest ? 'lb-rules is-summary' : 'lb-rules'}>
+          {isGuest && mode === 'lobby' ? (
+            <p className="lb-note">
+              {hostName} is hosting and chooses the rules.{iAmReady ? '' : ' Tap I’m ready when you’re set to play.'}
+            </p>
+          ) : canCreate && !isCodemasterTable ? (
+            <p className="lb-note">Whoever hosts sets the rules for everyone at the table.</p>
+          ) : null}
+          {isRummyTable ? (
+            <RummyVariantSelect value={rummyVariant} disabled={!canEditRules} onChange={onRummyVariant} />
+          ) : isTrickTable ? (
+            <TrickVariantSelect value={trickVariant} disabled={!canEditRules} onChange={onTrickVariant} />
+          ) : isIchiTable ? (
+            <IchiVariantSelect value={ichiVariant} disabled={!canEditRules} onChange={onIchiVariant} />
+          ) : isSkippoTable ? (
+            <SkippoVariantSelect value={skippoVariant} disabled={!canEditRules} onChange={onSkippoVariant} />
+          ) : isPhaseitTable ? (
+            <PhaseItVariantSelect value={phaseitVariant} disabled={!canEditRules} onChange={onPhaseitVariant} />
+          ) : isYotsyTable ? (
+            <YotsyVariantSelect value={yotsyVariant} disabled={!canEditRules} onChange={onYotsyVariant} />
+          ) : isRowshamboTable ? (
+            <RowShamBoVariantSelect
+              value={rowshamboVariant}
+              playTo={rowshamboPlayTo}
+              disabled={!canEditRules}
+              onChange={onRowshamboVariant}
+              onPlayTo={onRowshamboPlayTo}
+            />
+          ) : isBattlefleetTable ? (
+            <BattleFleetSetup
+              playerCount={battlefleetPlayerCount}
+              onPlayerCount={onBattlefleetPlayerCount}
+              mode={battlefleetMode}
+              onMode={onBattlefleetMode}
+              difficulty={battlefleetDifficulty}
+              onDifficulty={onBattlefleetDifficulty}
+              disabled={!canEditRules || seatedBrowser}
+            />
+          ) : isWarfrontTable ? (
+            <WarfrontSetup
+              playerCount={warfrontPlayerCount}
+              onPlayerCount={onWarfrontPlayerCount}
+              theater={warfrontTheater}
+              onTheater={onWarfrontTheater}
+              align={warfrontAlign}
+              onAlign={onWarfrontAlign}
+              difficulty={warfrontDifficulty}
+              onDifficulty={onWarfrontDifficulty}
+              disabled={!canEditRules || seatedBrowser}
+            />
+          ) : isCodemasterTable ? (
+            <CodeMasterSetup
+              playerCount={codemasterPlayerCount}
+              onPlayerCount={onCodemasterPlayerCount}
+              variant={codemasterVariant}
+              onVariant={onCodemasterVariant}
+              house={codemasterHouse}
+              onHouse={onCodemasterHouse}
+              disabled={!canEditRules || seatedBrowser}
+            />
+          ) : isGreedyTable ? (
+            <GreedySetup
+              config={greedy.config}
+              onConfig={(c) => greedy.onChange(c, greedy.bots)}
+              playerCount={greedy.players}
+              onPlayerCount={greedy.onPlayers}
+              multiplayer={
+                hitstayMp
+                  ? { humans: hitstayHumans, bots: greedy.bots, onBots: (n) => greedy.onChange(greedy.config, n) }
+                  : undefined
+              }
+              disabled={!canEditRules || seatedBrowser}
+            />
+          ) : isHitstayTable ? (
+            <HitStaySetup
+              playerCount={hitstayPlayerCount}
+              onPlayerCount={onHitstayPlayerCount}
+              extraBot={hitstayExtraBot}
+              onExtraBot={onHitstayExtraBot}
+              multiplayer={hitstayMp ? { humans: hitstayHumans, bots: hitstayBots, onBots: onHitstayBots } : undefined}
+              disabled={!canEditRules || seatedBrowser}
+            />
+          ) : (
+            <VariantChoices
+              value={variant}
+              options={variantOptions()}
+              disabled={!canEditRules}
+              onChange={(next) => {
+                onVariant(next)
+                if (isHouseRulesHandAndFoot(next) && table?.house) {
+                  const decoded = decodeHouseCompact(table.house)
+                  if (decoded) onHouse(decoded)
+                }
+              }}
+            />
+          )}
+          {!canEditRules && !(isGuest && mode === 'lobby') ? (
+            <p className="muted">
+              {mode === 'match'
+                ? 'Rules stay locked while a match is running.'
+                : mode === 'solo'
+                  ? 'Free the table to change these settings.'
+                  : mode === 'lobby'
+                    ? 'The host chooses the rules for this match.'
+                    : 'These settings are locked right now.'}
+            </p>
+          ) : null}
+          {isCanastaTable && isBetaVariant(variant) ? <BetaVariantNotice compact /> : null}
+          {isCanastaTable && isSambaFamily(variant) ? <HouseRulesPreview house={house} variant={variant} /> : null}
+          {!seatedBrowser && isCanastaTable && !hitstayMp ? (
+            <label className="check">
+              <input type="checkbox" checked={partnership} onChange={(e) => onPartnership(e.target.checked)} />
+              Play with a computer partner (4 players)
+            </label>
+          ) : null}
+          {!seatedBrowser && seatCount ? (
+            <div className="lb-field" role="group" aria-labelledby="lb-players">
+              <span id="lb-players">Players</span>
+              <div className="lb-choices">
+                {seatCount.options.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={seatCount.value === n}
+                    disabled={!canEditRules || seatCount.locked}
+                    onClick={() => seatCount.onChange(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {rulesNote ? <p className="lb-note">{rulesNote}</p> : null}
+          {isCanastaTable && isHouseRulesHandAndFoot(variant) ? (
+            <>
+              {showMpLobby && !rulesLocked ? (
+                <p className="muted">
+                  {canEditRules
+                    ? 'You can change house rules until the match starts. Any change resets everyone to not ready.'
+                    : 'Tap Ready to accept these house rules. The host can start once everyone is ready.'}
+                </p>
+              ) : null}
+              {isGuest ? null : (
+                <HandAndFootHouseFields
+                  house={house}
+                  editable={canEditRules}
+                  onChange={onHouse}
+                />
+              )}
+              <HouseRulesPreview house={house} variant={variant} />
+              {canEditRules && table?.ownerUid && table.ownerUid.toLowerCase() === boot.uid.toLowerCase() ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    void (async () => {
+                      setBusy(true)
+                      try {
+                        const st = await tableSaveHouse(
+                          boot.slCap,
+                          boot.uid,
+                          youSeat,
+                          encodeHouseCompact(normalizeHouse(house)),
+                        )
+                        if (!st.ok) throw new Error(st.error || 'Save failed')
+                        setTable(st)
+                        loadedHouseRef.current = encodeHouseCompact(normalizeHouse(house))
+                        setStatus('House rules saved on this table.')
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Save failed')
+                      } finally {
+                        setBusy(false)
+                      }
+                    })()
+                  }}
+                >
+                  Save as this table’s default
+                </button>
+              ) : null}
+              {canEditRules &&
+              !(table?.ownerUid && table.ownerUid.toLowerCase() === boot.uid.toLowerCase()) ? (
+                <p className="muted">These changes apply to this match. Only the table owner can save them as the default.</p>
+              ) : null}
+            </>
+          ) : null}
+          </div>
+          )}
+          <div className="lb-you">
+            <label>
+              Your name
+              <input value={displayName} onChange={(e) => onNameChange(e.target.value)} />
+            </label>
+            {!seatedBrowser && isCanastaTable ? (
+              <label className="check">
+                <input type="checkbox" checked={coachTips} onChange={(e) => onCoachTips?.(e.target.checked)} />
+                Show coach tips while I play
+              </label>
+            ) : null}
+          </div>
+        </section>
+
+        <div className="lb-side">
+          <section className="lb-panel lb-table" aria-labelledby="lb-table-title">
+            <h2 id="lb-table-title">At the table</h2>
+            <SeatMap occupants={seating} youSeat={youSeat} ffa={ffa} summary={matchup} />
+          </section>
+
+          <section className="lb-panel lb-start" aria-labelledby="lb-start-title">
+            <h2 id="lb-start-title">
+              {showMpLobby ? (iAmHost ? 'Your lobby' : `${hostName}’s lobby`) : 'Start playing'}
+            </h2>
+            {!seatedBrowser && startNote ? <p className="lb-note">{startNote}</p> : null}
+            {!seatedBrowser ? (
+              <>
+                {canResumeMatch && onResumeMatch ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() => void onResumeMatch()}
+                  >
+                    Resume paused game
+                  </button>
+                ) : null}
+                {canFreeTable || canResumeMatch ? (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      void (async () => {
+                        setBusy(true)
+                        setErr('')
+                        try {
+                          clearMatchResume()
+                          if (boot.slCap) {
+                            const st = await tableEndGame(boot.slCap, boot.uid, youSeat)
+                            setTable(st)
+                            if (!st.ok) throw new Error(st.error || 'Could not free table')
+                          }
+                          setStatus('The table is free.')
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Could not free table')
+                        } finally {
+                          setBusy(false)
+                        }
+                      })()
+                    }}
+                  >
+                    {canResumeMatch ? 'Abandon paused game' : 'Free table'}
+                  </button>
+                ) : null}
+                {canFreeTable && !canResumeMatch ? (
+                  <p className="error">
+                    {mode === 'solo'
+                      ? iAmSolo
+                        ? 'An earlier solo game is still holding this table. Free the table to play again.'
+                        : 'Someone else is playing solo here. Wait for them to finish, or free the table if they have left.'
+                      : 'This table is busy. Free it before starting a new game.'}
+                  </p>
+                ) : null}
+                {!showMpLobby && !canCreate && !canFreeTable ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={!canSolo || busy || canResumeMatch}
+                    onClick={() => void onStartSolo()}
+                  >
+                    Play Solo vs Computer
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <p className="lb-note">You’re playing in your browser. Stay seated in Second Life while the host plays on their HUD.</p>
+            )}
+            {canCreate && !isCodemasterTable ? (
+              <ol className="lb-steps" aria-label="How to start a multiplayer match">
+                <li>Choose the game and rules.</li>
+                <li>Host a lobby for the table.</li>
+                <li>Everyone taps I’m ready.</li>
+                <li>The host starts the match.</li>
+              </ol>
+            ) : null}
+            {canCreate && !isCodemasterTable ? (
+              <button
+                type="button"
+                className="btn primary"
+                disabled={
+                  busy ||
+                  (isTrickTable &&
+                    !['hearts', 'rooster', 'spades', 'euchre', 'ohhell'].includes(trickVariant)) ||
+                  (isIchiTable &&
+                    !['classic', 'eights', 'dos', 'switch', 'palace', 'flip'].includes(ichiVariant)) ||
+                  (isSkippoTable &&
+                    !['classic', 'short', 'partners', 'jumpin'].includes(skippoVariant)) ||
+                  (isPhaseitTable && !['classic', 'masters', 'sprint'].includes(phaseitVariant)) ||
+                  (isYotsyTable &&
+                    !['classic', 'kismet', 'yacht', 'generala'].includes(yotsyVariant)) ||
+                  (isRowshamboTable &&
+                    !rowShamBoVariantOptions().some((o) => o.value === rowshamboVariant && o.ready))
+                }
+                onClick={async () => {
+                  setBusy(true)
+                  setErr('')
+                  try {
+                    const st = await tableCreate(boot.slCap, boot.uid, youSeat)
+                    if (!st.ok || !st.roomCode) throw new Error(st.error || 'Create failed')
+                    setTable(st)
+                    await onCreatedMp(st.roomCode, st)
+                    setStatus('Lobby open.')
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Create failed')
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              >
+                Host Multiplayer
+              </button>
+            ) : null}
+            {canJoin && roomCode && !connecting ? (
+              <button type="button" className="btn primary" disabled={busy} onClick={() => void joinLobby(false)}>
+                {`${wasLeft ? 'Rejoin' : 'Join'} ${hostName}’s lobby`}
+              </button>
+            ) : null}
+            {showMpLobby ? (
+              <>
+
+                {peerLobby.length ? (
+                  <ul className="lb-ready">
+                    {peerLobby.map((s) => (
+                      <li key={s.id} className={s.ready ? 'is-ready' : ''}>
+                        <span>
+                          {s.name}
+                          {s.isHost ? <em>Host</em> : null}
+                          {s === myPeer && s.name.trim().toLowerCase() !== 'you' ? <em className="is-you">You</em> : null}
+                        </span>
+                        <b>{s.ready ? 'Ready ✓' : 'Not ready'}</b>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {peerLive && !rulesLocked && lobbyNote ? <p className="muted">{lobbyNote}</p> : null}
+                {connecting ? (
+                  <p className="lb-note" role="status">Connecting to the lobby…</p>
+                ) : null}
+                {!peerLive && iJoined && !connecting && !busy && !matchWithoutState ? (
+                  <p className="error">
+                    {iAmHost
+                      ? 'This lobby lost its connection. Close the lobby and host a new one.'
+                      : seatedBrowser
+                      ? 'You’re not connected to the host yet. Reload this page or ask the host to recreate the match.'
+                      : 'This HUD couldn’t connect to the host. Try Play match in browser.'}
+                  </p>
+                ) : null}
+                {matchWithoutState ? (
+                  <p className="error">
+                    The match has started, but it hasn’t reached you yet.
+                  </p>
+                ) : null}
+                {matchWithoutState || (lostLobby && !connecting && !busy) ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() => {
+                      void (async () => {
+                        const room = (peerRoomCode || table?.roomCode || boot.room || '').toUpperCase()
+                        if (!room) {
+                          setErr('No room code to reconnect')
+                          return
+                        }
+                        setBusy(true)
+                        setErr('')
+                        try {
+                          await onRejoinPeer?.(room)
+                          setStatus(`Reconnected · room ${room}`)
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Reconnect failed')
+                        } finally {
+                          setBusy(false)
+                        }
+                      })()
+                    }}
+                  >
+                    {matchWithoutState ? 'Reconnect to match' : 'Reconnect to lobby'}
+                  </button>
+                ) : null}
+                {canJoin || !peerLive || mode === 'match' ? null : (
+                <button
+                  type="button"
+                  className={iAmReady ? 'btn secondary' : 'btn primary'}
+                  aria-pressed={iAmReady}
+                  onClick={() => {
+                    if (!peerLive) {
+                      setErr(
+                        seatedBrowser
+                          ? 'You’re not connected to the host yet.'
+                          : 'You’re not connected to the host. Use Play match in browser to get ready.',
+                      )
+                      return
+                    }
+                    onPeerReadyToggle?.(!iAmReady)
+                  }}
+                >
+                  {iAmReady ? 'Not ready' : 'I’m ready'}
+                </button>
+                )}
+                {isPeerHost && iAmHost ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={!allPeersReady || busy || pendingJoin.length > 0}
+                    onClick={async () => {
+                      if (!allPeersReady) {
+                        setErr(
+                          `Everyone needs to be ready first. Still waiting on ${notReadyNames.join(', ')}.`,
+                        )
+                        return
+                      }
+                      const sitting = (table?.roster || []).filter((r) => r.seat >= 0)
+                      const notJoined = sitting.filter((r) => !r.joined)
+                      if (notJoined.length) {
+                        setErr(
+                          `${notJoined.map((r) => r.name).join(', ')} still needs to join the lobby.`,
+                        )
+                        return
+                      }
+                      let latest = table || undefined
+                      if (boot.slCap) {
+                        latest = await tableStatus(boot.slCap, boot.uid, youSeat)
+                        setTable(latest)
+                        await tableStart(boot.slCap, boot.uid, youSeat)
+                      }
+                      await onHostStartMp(latest)
+                    }}
+                  >
+                    Start Match
+                  </button>
+                ) : null}
+                {canMintBrowser && !connecting ? (
+                  <button
+                    type="button"
+                    className={peerLive ? 'btn ghost' : 'btn primary'}
+                    disabled={mintBusy}
+                    onClick={() => {
+                      void (async () => {
+                        setMintBusy(true)
+                        setErr('')
+                        try {
+                          onDetachPeer?.()
+                          const st = await tableMintBrowser(boot.slCap, boot.uid, youSeat)
+                          if (!st.ok || !st.token) throw new Error(st.error || 'Mint failed')
+                          const room = (st.roomCode || table?.roomCode || '').toUpperCase()
+                          if (!room) throw new Error('No room code')
+                          setStatus('Opening your browser…')
+                          await openMatchInBrowser(boot, room, st.token, family)
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Mint failed')
+                        } finally {
+                          setMintBusy(false)
+                        }
+                      })()
+                    }}
+                  >
+                    Play match in browser
+                  </button>
+                ) : null}
+                {canJoin || connecting ? null : (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    void (async () => {
+                      setBusy(true)
+                      setErr('')
+                      rememberLeftRoom(roomCode)
+                      try {
+                        await onLeaveLobby?.()
+                        if (boot.slCap) {
+                          await tableLeave(boot.slCap, boot.uid, youSeat)
+                          const enteredAgain = await tableEnter(boot.slCap, boot.uid, youSeat, displayName)
+                          setTable(enteredAgain)
+                          setStatus(
+                            enteredAgain.mode === 'lobby'
+                              ? 'You left the lobby.'
+                              : 'The lobby is closed.',
+                          )
+                        }
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Leave failed')
+                      } finally {
+                        setBusy(false)
+                      }
+                    })()
+                  }}
+                >
+                  {iAmHost ? 'Close lobby' : 'Leave lobby'}
+                </button>
+                )}
+              </>
+            ) : null}
+
+            {status ? <p className="lb-status" role="status">{status}</p> : null}
+          </section>
+        </div>
       </div>
     </div>
   )

@@ -1,29 +1,23 @@
-import { chairsFromOccupants, SEAT_HINT, type ChairView, type Occupant } from '../core/tableSeating'
+import { chairsFromOccupants, type ChairView, type Occupant } from '../core/tableSeating'
 
-function relationClass(chair: ChairView): string {
-  if (chair.you) return 'is-you'
-  if (chair.relation === 'partner') return 'is-partner'
-  if (chair.relation === 'opponent') return 'is-opp'
-  return 'is-cpu'
-}
-
-function relationLabel(chair: ChairView): string {
-  if (chair.you) return 'You'
-  if (chair.relation === 'partner') return 'Partner'
-  if (chair.relation === 'opponent') return 'Opponent'
-  return 'Computer'
+function SeatState({ chair }: { chair: ChairView }) {
+  if (!chair.joined) return null
+  return <span className={`lobby-chair-state${chair.ready ? ' is-ready' : ''}`}>{chair.ready ? 'Ready ✓' : 'In lobby'}</span>
 }
 
 function ChairCard({ chair }: { chair: ChairView }) {
-  const team = chair.team === 0 ? '1+3' : '2+4'
+  const cls =
+    chair.you ? 'is-you'
+    : chair.relation === 'partner' ? 'is-partner'
+    : chair.relation === 'opponent' ? 'is-opp'
+    : 'is-cpu'
+  const label = chair.you ? 'You' : chair.relation === 'partner' ? 'Partner' : chair.relation === 'opponent' ? 'Opponent' : 'Computer'
   return (
-    <div className={`lobby-chair ${relationClass(chair)}`}>
-      <span className="spec-seat-num">
-        P{chair.seat + 1} · Team {team}
-      </span>
+    <div className={`lobby-chair ${cls} team-${chair.team}`}>
+      <span className="lobby-chair-num">Seat {chair.seat + 1}</span>
       <strong>{chair.name}</strong>
-      <em>{relationLabel(chair)}</em>
-      {chair.joined ? <span className="tiny">{chair.ready ? 'Joined · Ready' : 'Joined'}</span> : null}
+      <em>{label}</em>
+      <SeatState chair={chair} />
     </div>
   )
 }
@@ -33,14 +27,14 @@ export type FreeForAllSeating = { bots: Record<number, string> }
 
 function FfaChairCard({ chair, bot }: { chair: ChairView; bot?: string }) {
   const human = !chair.computer
-  const cls = chair.you ? 'is-you' : human ? 'is-opp' : 'is-cpu'
-  const label = chair.you ? 'You' : human ? 'Opponent' : bot ? 'Computer' : 'Not playing'
+  const cls = chair.you ? 'is-you' : human ? 'is-opp' : bot ? 'is-cpu' : 'is-empty'
+  const label = chair.you ? 'You' : human ? 'Player' : bot ? 'Computer' : 'Not playing'
   return (
     <div className={`lobby-chair ${cls}`}>
-      <span className="spec-seat-num">Seat {chair.seat + 1}</span>
+      <span className="lobby-chair-num">Seat {chair.seat + 1}</span>
       <strong>{human ? chair.name : bot || 'Empty'}</strong>
       <em>{label}</em>
-      {chair.joined ? <span className="tiny">{chair.ready ? 'Joined · Ready' : 'Joined'}</span> : null}
+      {human ? <SeatState chair={chair} /> : null}
     </div>
   )
 }
@@ -49,30 +43,35 @@ export function SeatMap({
   occupants,
   youSeat,
   ffa,
+  summary,
 }: {
   occupants: Occupant[]
+  summary?: string
   youSeat: number
   ffa?: FreeForAllSeating
 }) {
   const chairs = chairsFromOccupants(occupants, youSeat)
-  const you = chairs[youSeat]
-  const line = you ? `${you.name} is Player ${youSeat + 1}` : 'Sit a chair to pick your player number.'
   const card = (i: number) =>
     ffa ? <FfaChairCard chair={chairs[i]!} bot={ffa.bots[i]} /> : <ChairCard chair={chairs[i]!} />
   return (
     <div className="lobby-map-wrap">
-      <div className="lobby-map" aria-label="Table seating">
+      <div className="lobby-map" role="group" aria-label="Table seating">
         <div className="lobby-north">{card(2)}</div>
         <div className="lobby-west">{card(3)}</div>
         <div className="lobby-mid">
-          <span>{ffa ? 'Free-for-all' : '1+3 vs 2+4'}</span>
+          {ffa ? <span>Everyone for themselves</span> : (
+            <>
+              <span className="team-0">Seats 1 + 3</span>
+              <small>vs</small>
+              <span className="team-1">Seats 2 + 4</span>
+            </>
+          )}
         </div>
         <div className="lobby-east">{card(1)}</div>
         <div className="lobby-south">{card(0)}</div>
       </div>
-      {ffa ? null : (
-        <p className="muted tiny">{line}. {SEAT_HINT}</p>
-      )}
+      {summary ? <p className="lb-matchup">{summary}</p> : null}
+      {ffa ? null : <p className="lobby-hint">Partners sit across from each other. Change chairs to switch teams.</p>}
     </div>
   )
 }

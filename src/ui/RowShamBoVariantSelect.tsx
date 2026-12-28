@@ -1,5 +1,6 @@
 import { MATCH_TARGETS, rowShamBoVariantOptions } from '../core/rowshambo/variants'
 import type { RowShamBoVariant } from '../core/rowshambo/types'
+import { VariantChoices } from './VariantChoices'
 
 type Props = {
   value: RowShamBoVariant
@@ -12,25 +13,7 @@ type Props = {
 export function RowShamBoVariantSelect({ value, playTo, disabled, onChange, onPlayTo }: Props) {
   return (
     <>
-      <label className="field">
-        <span>Game</span>
-        <select
-          value={value}
-          disabled={disabled}
-          onChange={(e) => {
-            const next = e.target.value as RowShamBoVariant
-            const opt = rowShamBoVariantOptions().find((o) => o.value === next)
-            if (opt && !opt.ready) return
-            onChange(next)
-          }}
-        >
-          {rowShamBoVariantOptions().map((o) => (
-            <option key={o.value} value={o.value} disabled={!o.ready}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <VariantChoices value={value} options={rowShamBoVariantOptions()} disabled={disabled} onChange={onChange} />
       <label className="field">
         <span>Match to</span>
         <select

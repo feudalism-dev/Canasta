@@ -1,5 +1,6 @@
 import { rummyVariantOptions } from '../core/rummy/variants'
 import type { RummyVariant } from '../core/rummy/types'
+import { VariantChoices } from './VariantChoices'
 
 type Props = {
   value: RummyVariant
@@ -7,26 +8,6 @@ type Props = {
   onChange: (v: RummyVariant) => void
 }
 
-export function RummyVariantSelect({ value, disabled, onChange }: Props) {
-  return (
-    <label className="field">
-      <span>Game</span>
-      <select
-        value={value}
-        disabled={disabled}
-        onChange={(e) => {
-          const next = e.target.value as RummyVariant
-          const opt = rummyVariantOptions().find((o) => o.value === next)
-          if (opt && !opt.ready) return
-          onChange(next)
-        }}
-      >
-        {rummyVariantOptions().map((o) => (
-          <option key={o.value} value={o.value} disabled={!o.ready}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
+export function RummyVariantSelect(props: Props) {
+  return <VariantChoices {...props} options={rummyVariantOptions()} />
 }

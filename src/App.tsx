@@ -602,6 +602,12 @@ function AppInner() {
   }, [rummyPeer])
 
   useEffect(() => {
+    if (!rummyPeer || rummyPeer.isHost || rummyPeer.seats.length === 0) return
+    setRummyVariant(rummyPeer.variant)
+    setRummyPlayerCount(rummyPeer.playerCount)
+  }, [rummyPeer, tick])
+
+  useEffect(() => {
     if (!rummyLocal) return
     return rummyLocal.onChange(() => setTick((t) => t + 1))
   }, [rummyLocal])
@@ -2428,7 +2434,8 @@ function AppInner() {
             phaseitPeer?.state ||
             yotsyPeer?.state ||
             rowshamboPeer?.state ||
-            battlefleetPeer?.state,
+            battlefleetPeer?.state ||
+            warfrontPeer?.state,
         )}
         onRejoinPeer={async (roomCode) => {
           peer?.destroy()
@@ -2656,8 +2663,10 @@ function AppInner() {
           greedyPeer?.roomCode ||
           hitstayPeer?.roomCode ||
           battlefleetPeer?.roomCode ||
+          warfrontPeer?.roomCode ||
           rowshamboPeer?.roomCode ||
           yotsyPeer?.roomCode ||
+          phaseitPeer?.roomCode ||
           skippoPeer?.roomCode ||
           ichiPeer?.roomCode ||
           trickPeer?.roomCode ||

@@ -9,7 +9,7 @@ type Props = {
   onVariant: (v: CodeMasterVariant) => void
   house: CodeMasterHouse
   onHouse: (h: CodeMasterHouse) => void
-  onStartSolo: () => void
+  onStartSolo?: () => void
   disabled?: boolean
   busy?: boolean
 }
@@ -71,9 +71,11 @@ export function CodeMasterSetup({
         />
         Allow repeats (the same symbol more than once)
       </label>
-      <button type="button" className="cm-setup-start" disabled={lockStart} onClick={onStartSolo}>
-        Start match
-      </button>
+      {onStartSolo ? (
+        <button type="button" className="cm-setup-start" disabled={lockStart} onClick={onStartSolo}>
+          Start match
+        </button>
+      ) : null}
       <p className="cm-setup-rules">
         Black key pegs count right symbols in the right slot. White key pegs count right symbols in
         the wrong slot. Key peg order does not match the slots. Faster cracks score higher on the

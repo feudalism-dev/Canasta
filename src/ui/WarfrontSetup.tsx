@@ -13,7 +13,7 @@ type Props = {
   onAlign: (a: WarfrontAlign) => void
   difficulty: WarfrontDifficulty
   onDifficulty: (d: WarfrontDifficulty) => void
-  onStartSolo: () => void
+  onStartSolo?: () => void
   disabled?: boolean
   busy?: boolean
 }
@@ -83,9 +83,11 @@ export function WarfrontSetup({
           <option value="hard">Hard</option>
         </select>
       </label>
-      <button type="button" disabled={lockStart} onClick={onStartSolo}>
-        Start solo vs bots
-      </button>
+      {onStartSolo ? (
+        <button type="button" disabled={lockStart} onClick={onStartSolo}>
+          Start solo vs bots
+        </button>
+      ) : null}
       <p style={{ fontSize: '0.8rem', opacity: 0.75, margin: 0 }}>
         Capture depots/ports for PP &amp; VP. Buy units, move adjacent, win at 12 VP. Camera is
         local-only. Use <strong>All games</strong> to leave.

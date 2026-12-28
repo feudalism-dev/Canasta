@@ -7,7 +7,7 @@ type Props = {
   onMode: (m: BattleFleetMode) => void
   difficulty: BattleFleetDifficulty
   onDifficulty: (d: BattleFleetDifficulty) => void
-  onStartSolo: () => void
+  onStartSolo?: () => void
   disabled?: boolean
   busy?: boolean
 }
@@ -64,9 +64,11 @@ export function BattleFleetSetup({
           <option value="hard">Hard</option>
         </select>
       </label>
-      <button type="button" disabled={lockStart} onClick={onStartSolo}>
-        Start solo vs bots
-      </button>
+      {onStartSolo ? (
+        <button type="button" disabled={lockStart} onClick={onStartSolo}>
+          Start solo vs bots
+        </button>
+      ) : null}
       <p style={{ fontSize: '0.8rem', opacity: 0.75, margin: 0 }}>
         Solo vs bots here, or Create room for multiplayer (empty seats = bots). Teams: opposite
         seats are partners sharing one fleet. Use <strong>All games</strong> to leave.

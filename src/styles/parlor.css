@@ -147,7 +147,8 @@ body,
 }
 
 .menu-card {
-  width: min(calc(420px * var(--ui-scale)), 100%);
+  width: min(calc(520px * var(--ui-scale)), 100%);
+  border-radius: 12px;
   flex: 0 0 auto;
   background: linear-gradient(180deg, rgba(18, 40, 32, 0.96), rgba(8, 20, 16, 0.96));
   border: 1px solid var(--brass);
@@ -156,7 +157,7 @@ body,
 }
 
 .menu-card.wide {
-  width: min(calc(560px * var(--ui-scale)), 100%);
+  width: min(calc(760px * var(--ui-scale)), 100%);
 }
 
 .menu-card.game-picker-shell {

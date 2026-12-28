@@ -102,3 +102,16 @@ export function matchupSentence(chairs: ChairView[], youSeat: number): string {
   }
   return `You play with a computer partner vs ${oppNames}. Sit opposite a human if you wanted them as your partner.`
 }
+
+/** Bots by chair for free-for-all games: humans sit first, then empty chairs fill in order. */
+export function freeForAllBots(occupants: Occupant[], playerCount: number): Record<number, string> {
+  const taken = new Set(occupants.filter((o) => o.seat >= 0 && o.seat < 4).map((o) => o.seat))
+  const bots: Record<number, string> = {}
+  let n = 0
+  for (let seat = 0; seat < 4 && taken.size + n < playerCount; seat++) {
+    if (taken.has(seat)) continue
+    bots[seat] = COMPUTER_NAMES[n] ?? `Computer ${seat + 1}`
+    n += 1
+  }
+  return bots
+}
