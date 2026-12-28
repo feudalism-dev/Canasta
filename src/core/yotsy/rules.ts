@@ -84,6 +84,15 @@ export function applyYotsyMove(state: YotsyState, move: YotsyMove): YotsyApplyRe
       }
     }
 
+    next.lastScore = {
+      playerId: pl.id,
+      category: move.category,
+      points: pts,
+      bonus: hasFiveKindBonus(variant) && fiveWasFilled && isYahtzee(vals) && move.category !== five
+        ? variant === 'kismet' ? 50 : 100
+        : 0,
+      seq: (next.lastScore?.seq ?? 0) + 1,
+    }
     const note = `${pl.name} scores ${categoryLabel(move.category, variant)} for ${pts}${bonusNote}. Total ${playerTotal(pl, variant)}.`
     next.lastScoreNote = note
     next.log.push(note)

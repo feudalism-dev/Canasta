@@ -119,7 +119,9 @@ export async function pumpYotsyBots(
       if (cur.phase === 'matchEnd') break
       if (!cur.players[cur.current]?.isComputer) break
 
-      await new Promise((r) => window.setTimeout(r, thinkDelayMs()))
+      const upcoming = pickYotsyBotMove(cur)
+      const wait = upcoming?.t === 'toggleHold' ? 280 : thinkDelayMs()
+      await new Promise((r) => window.setTimeout(r, wait))
       if (opts.isCancelled()) break
       if (opts.getState) cur = opts.getState()
       if (cur.phase === 'matchEnd') break

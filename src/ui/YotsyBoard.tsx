@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pumpYotsyBots } from '../ai/yotsyBot'
 import {
+  categoryLabel,
+  fiveKindCategory,
   hasFiveKindBonus,
   hasUpperBonus,
   lowerCategories,
   turnsNeeded,
   UPPER_CATEGORIES,
-  categoryLabel,
+  upperFace,
 } from '../core/yotsy/categories'
-import { dieColor } from '../core/yotsy/dice'
+import { dieColor, isYahtzee } from '../core/yotsy/dice'
 import { applyYotsyMove } from '../core/yotsy/rules'
 import {
   lowerSubtotal,
@@ -19,10 +21,13 @@ import {
   upperSubtotal,
 } from '../core/yotsy/score'
 import { createYotsyMatch } from '../core/yotsy/state'
-import type { YotsyCategory, YotsyDie, YotsyMove, YotsyState, YotsyVariant } from '../core/yotsy/types'
+import type { YotsyCategory, YotsyMove, YotsyState, YotsyVariant } from '../core/yotsy/types'
 import { yotsyTip, yotsyVariantLabel } from '../core/yotsy/variants'
-import { Loading, ResultPanel, Seat, TableHeader, TurnBanner } from './ParlorTable'
-import { seatName, tableLine } from './parlorTableText'
+import { COMPUTER_NAMES } from '../core/tableSeating'
+import { Loading } from './ParlorTable'
+import { tableLine } from './parlorTableText'
+import { yotsyBonusGoal, yotsyHint } from './yotsyText'
+import '../styles/yotsy.css'
 
 export type YotsyBoardController = {
   state: YotsyState
@@ -50,59 +55,14 @@ const PIP_MAP: Record<number, number[]> = {
   6: [0, 2, 3, 5, 6, 8],
 }
 
-function DieFace({
-  die,
-  rolling,
-  waiting,
-  colored,
-  onClick,
-}: {
-  die: YotsyDie
-  rolling?: boolean
-  waiting?: boolean
-  colored?: boolean
-  onClick?: () => void
-}) {
-  const pips = waiting ? [] : (PIP_MAP[die.value] ?? [4])
-  const color = colored && !waiting ? dieColor(die.value) : null
-  const cls = [
-    'yotsy-die',
-    die.held ? 'is-held' : '',
-    rolling && !die.held ? 'is-rolling' : '',
-    waiting ? 'is-waiting' : '',
-    onClick ? 'is-clickable' : '',
-    color ? `is-${color}` : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
-  const aria = waiting
-    ? 'Unrolled die'
-    : `Die ${die.value}${color ? `, ${color}` : ''}${die.held ? ', held' : ''}`
-  const body = (
-    <span className="yotsy-die-face" aria-hidden>
+function Pips({ value }: { value: number }) {
+  const on = PIP_MAP[value] ?? []
+  return (
+    <span className="yt-pips" aria-hidden>
       {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-        <span
-          key={i}
-          className={`yotsy-pip${pips.includes(i) ? ' is-on' : ''}${color ? ` is-${color}` : ''}`}
-        />
+        <i key={i} className={on.includes(i) ? 'on' : ''} />
       ))}
     </span>
-  )
-  return (
-    <div className="yo-die-wrap">
-      {onClick ? (
-        <button type="button" className={cls} onClick={onClick} aria-label={aria} aria-pressed={die.held}>
-          {body}
-        </button>
-      ) : (
-        <div className={cls} role="img" aria-label={aria}>
-          {body}
-        </div>
-      )}
-      <span className={`yo-hold${die.held ? ' is-held' : ''}`} aria-hidden>
-        {die.held ? 'Held' : onClick ? 'Hold' : ''}
-      </span>
-    </div>
   )
 }
 
@@ -112,7 +72,9 @@ export function YotsyBoard({ yourName, variant, playerCount = 2, onExit, control
   const [err, setErr] = useState('')
   const [aiThinking, setAiThinking] = useState(false)
   const [rolling, setRolling] = useState(false)
-  const [viewing, setViewing] = useState<number | null>(null)
+  const [tumble, setTumble] = useState(0)
+  const [scratch, setScratch] = useState<YotsyCategory | null>(null)
+  const [callout, setCallout] = useState<number | null>(null)
   const fallbackRef = useRef(fallback)
   fallbackRef.current = fallback
   const pumpGen = useRef(0)
@@ -127,7 +89,7 @@ export function YotsyBoard({ yourName, variant, playerCount = 2, onExit, control
       setFallback(null)
       return
     }
-    const names = [yourName || 'You', 'Computer 1', 'Computer 2', 'Computer 3'].slice(0, playerCount)
+    const names = [yourName || 'You', ...COMPUTER_NAMES].slice(0, playerCount)
     const computers = names.map((_, i) => i > 0)
     let cancelled = false
     const gen = ++pumpGen.current
@@ -163,11 +125,31 @@ export function YotsyBoard({ yourName, variant, playerCount = 2, onExit, control
   const you = state?.players[localIndex]
   const matchOver = state?.phase === 'matchEnd'
   const yourTurn = state != null && state.current === localIndex && state.phase === 'play'
-  const actingName = state?.players[state.current]?.name ?? 'Someone'
+  const acting = state?.players[state.current]
+  const actingName = acting?.name ?? 'Someone'
   const gameVariant = state?.config.variant ?? variant
   const boxes = turnsNeeded(gameVariant)
   const colored = gameVariant === 'kismet'
   const lower = lowerCategories(gameVariant)
+  const rollKey = state?.hasRolled ? `${state.round}:${state.rollsLeft}` : ''
+  const scoreSeq = state?.lastScore?.seq ?? 0
+
+  useEffect(() => {
+    if (!rolling) return
+    const id = window.setInterval(() => setTumble((t) => t + 1), 70)
+    return () => window.clearInterval(id)
+  }, [rolling])
+
+  useEffect(() => {
+    setScratch(null)
+  }, [rollKey])
+
+  useEffect(() => {
+    if (!scoreSeq) return
+    setCallout(scoreSeq)
+    const id = window.setTimeout(() => setCallout(null), 2200)
+    return () => window.clearTimeout(id)
+  }, [scoreSeq])
 
   const resumeFallback = (next: YotsyState) => {
     setFallback(next)
@@ -189,7 +171,7 @@ export function YotsyBoard({ yourName, variant, playerCount = 2, onExit, control
 
   const play = (move: YotsyMove) => {
     setErr('')
-    setViewing(null)
+    setScratch(null)
     const doSubmit = () => {
       if (controller) {
         const res = controller.submit(move)
@@ -211,7 +193,7 @@ export function YotsyBoard({ yourName, variant, playerCount = 2, onExit, control
       window.setTimeout(() => {
         setRolling(false)
         doSubmit()
-      }, 650)
+      }, 550)
       return
     }
     doSubmit()
@@ -230,24 +212,32 @@ export function YotsyBoard({ yourName, variant, playerCount = 2, onExit, control
 
   if (!state || !you) return <Loading text="Shaking the cup…" onExit={onExit} />
 
-  const lastScore = [...state.log].reverse().find((l) => l.includes(' scores '))
-  const status = state.hasRolled ? state.lastMessage || '' : lastScore || state.lastMessage || ''
-  const ranked = [...state.players].sort(
-    (a, b) => playerTotal(b, gameVariant) - playerTotal(a, gameVariant),
-  )
-  const topScore = playerTotal(ranked[0]!, gameVariant)
-  const leaderId =
-    topScore > 0 && (!ranked[1] || playerTotal(ranked[1], gameVariant) < topScore) ? ranked[0]!.id : null
+  const nameOf = (i: number) => (i === localIndex ? 'You' : state.players[i]!.name)
+  const total = (i: number) => playerTotal(state.players[i]!, gameVariant)
+  const ranked = state.players.map((_, i) => i).sort((a, b) => total(b) - total(a))
+  const top = total(ranked[0]!)
+  const leaders = ranked.filter((i) => total(i) === top)
+  const leader = top > 0 && leaders.length === 1 ? leaders[0]! : null
   const showUpperBonus = hasUpperBonus(gameVariant)
   const showFiveBonus = hasFiveKindBonus(gameVariant)
-  const bonusLabel = gameVariant === 'kismet' ? 'Bonus (63/71/78)' : 'Bonus (63+)'
-  const fiveBonusLabel = gameVariant === 'kismet' ? 'Kismet bonus' : 'Yotsy bonus'
-  const viewIndex = viewing != null && state.players[viewing] ? viewing : localIndex
-  const viewed = state.players[viewIndex]!
-  const ownCard = viewIndex === localIndex
+  const fiveLabel = categoryLabel(fiveKindCategory(gameVariant), gameVariant)
   const canHold = yourTurn && state.hasRolled && state.rollsLeft > 0 && !rolling
-  const turnNo = Math.min(boxes, Math.max(1, state.players[state.current]!.turnsDone + 1))
-  const winner = state.players.find((p) => p.id === state.winnerId)
+  const canRoll = yourTurn && state.rollsLeft > 0 && !rolling
+  const heldCount = state.dice.filter((d) => d.held).length
+  const turnNo = Math.min(boxes, (acting?.turnsDone ?? 0) + 1)
+  const servida = matchOver && gameVariant === 'generala' && Boolean(state.lastMessage?.includes('servida'))
+  const winners = servida
+    ? [state.players.findIndex((p) => p.id === state.winnerId)]
+    : matchOver
+      ? leaders
+      : []
+  const best = previews ? Math.max(0, ...previews.values()) : 0
+  const five = state.hasRolled && !rolling && isYahtzee(state.dice.map((d) => d.value))
+  const last = state.lastScore
+  const lastIndex = last ? state.players.findIndex((p) => p.id === last.playerId) : -1
+  const history = state.log.filter((l) => l.includes(' scores ')).slice(-4).reverse()
+  const myUpper = upperSubtotal(you.card)
+  const goal = yotsyBonusGoal(myUpper, gameVariant)
   const newMatch = controller
     ? controller.newMatch
     : () =>
@@ -259,215 +249,340 @@ export function YotsyBoard({ yourName, variant, playerCount = 2, onExit, control
           ),
         )
 
-  const renderCardCol = (cats: YotsyCategory[], title: 'Upper' | 'Lower') => (
-    <div className="yo-col">
-      <h3>{title}</h3>
-      {cats.map((c) => {
-        const filled = viewed.card[c]
-        const open = filled == null
-        const preview = ownCard ? previews?.get(c) : undefined
-        const canScore = ownCard && yourTurn && state.hasRolled && open && !rolling
-        const label = categoryLabel(c, gameVariant)
-        const cls = [
-          'yo-box',
-          open ? '' : 'is-filled',
-          filled === 0 ? 'is-scratched' : '',
-          canScore ? 'is-open' : '',
-          canScore && preview === 0 ? 'is-zero' : '',
+  const status = matchOver
+    ? 'Final scores'
+    : rolling
+      ? 'Rolling…'
+      : yourTurn
+        ? !state.hasRolled
+          ? 'Your turn'
+          : state.rollsLeft > 0
+            ? 'Hold dice or choose a score'
+            : 'Choose a score'
+        : thinking
+          ? `${actingName} is playing`
+          : `${actingName}'s turn`
+
+  const colClass = (i: number) =>
+    [
+      i === localIndex ? 'is-me' : '',
+      !matchOver && i === state.current ? 'is-turn' : '',
+      winners.includes(i) ? 'is-win' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+
+  const row = (c: YotsyCategory) => {
+    const label = categoryLabel(c, gameVariant)
+    const face = upperFace(c)
+    const preview = previews?.get(c)
+    const canScore = preview != null && !rolling
+    const armed = scratch === c
+    const pick = () => {
+      if (!canScore) return
+      if (preview === 0 && !armed) {
+        setScratch(c)
+        return
+      }
+      play({ t: 'score', category: c })
+    }
+    return (
+      <tr
+        key={c}
+        className={[
+          canScore ? (preview > 0 ? 'is-open' : 'is-zero') : '',
+          canScore && preview > 0 && preview === best ? 'is-best' : '',
+          armed ? 'is-armed' : '',
         ]
           .filter(Boolean)
-          .join(' ')
-        return (
-          <button
-            key={c}
-            type="button"
-            className={cls}
-            disabled={!canScore}
-            aria-label={
-              canScore ? `Score ${label} for ${preview ?? 0}` : `${label}: ${filled ?? 'empty'}`
-            }
-            onClick={() => play({ t: 'score', category: c })}
-          >
-            <span>{label}</span>
-            <strong>{filled != null ? filled : preview != null ? `+${preview}` : '—'}</strong>
-          </button>
-        )
-      })}
-      {title === 'Upper' ? (
-        <>
-          <div className="yo-box is-meta">
-            <span>Upper subtotal</span>
-            <strong>{upperSubtotal(viewed.card)}</strong>
-          </div>
-          {showUpperBonus ? (
-            <div className="yo-box is-meta">
-              <span>{bonusLabel}</span>
-              <strong>{upperBonus(viewed.card, gameVariant)}</strong>
-            </div>
+          .join(' ')}
+        onClick={canScore ? pick : undefined}
+      >
+        <th scope="row">
+          {face != null ? (
+            <span className={`yt-mini${colored ? ` is-${dieColor(face)}` : ''}`}>
+              <Pips value={face} />
+            </span>
           ) : null}
-        </>
-      ) : (
-        <>
-          <div className="yo-box is-meta">
-            <span>Lower subtotal</span>
-            <strong>{lowerSubtotal(viewed.card, gameVariant)}</strong>
-          </div>
-          {showFiveBonus ? (
-            <div className="yo-box is-meta">
-              <span>{fiveBonusLabel}</span>
-              <strong>{viewed.yahtzeeBonuses}</strong>
-            </div>
-          ) : null}
-        </>
-      )}
-    </div>
+          <span className="yt-label">{label}</span>
+          <small>{armed ? 'Tap again to scratch' : yotsyHint(c, gameVariant)}</small>
+        </th>
+        {state.players.map((p, i) => {
+          const filled = p.card[c]
+          const fresh = last?.playerId === p.id && last.category === c
+          return (
+            <td key={p.id} className={`${colClass(i)}${fresh ? ' is-fresh' : ''}`}>
+              {filled != null ? (
+                <span className={filled === 0 ? 'yt-ink is-scratched' : 'yt-ink'}>{filled}</span>
+              ) : i === localIndex && canScore ? (
+                <button
+                  type="button"
+                  className="yt-pick"
+                  aria-label={
+                    preview === 0
+                      ? armed
+                        ? `Confirm scratching ${label} for 0`
+                        : `Scratch ${label} for 0`
+                      : `Score ${label} for ${preview}`
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    pick()
+                  }}
+                >
+                  {preview === 0 ? (armed ? '0?' : '0') : `+${preview}`}
+                </button>
+              ) : null}
+            </td>
+          )
+        })}
+      </tr>
+    )
+  }
+
+  const sumRow = (label: string, fn: (i: number) => number, cls = '') => (
+    <tr className={`yt-sum ${cls}`}>
+      <th scope="row">{label}</th>
+      {state.players.map((p, i) => (
+        <td key={p.id} className={colClass(i)}>
+          {fn(i)}
+        </td>
+      ))}
+    </tr>
   )
 
   return (
-    <div className="pt-root yo-root">
-      <TableHeader
-        title={yotsyVariantLabel(gameVariant)}
-        meta={`Turn ${turnNo} of ${boxes} · ${state.players.length} player${state.players.length === 1 ? '' : 's'}`}
-        tip={yotsyTip(gameVariant)}
-      />
+    <div className={`yt-root yt-${gameVariant}`}>
+      <header className="yt-rail">
+        <div className="yt-brand">
+          <h2>{yotsyVariantLabel(gameVariant)}</h2>
+          <span>{matchOver ? 'Match complete' : `Round ${turnNo} of ${boxes}`}</span>
+        </div>
+        <details className="yt-help">
+          <summary>How to play</summary>
+          <div>
+            <p>{yotsyTip(gameVariant)}</p>
+            <p>
+              Roll up to three times. Tap a die to hold it, then tap a row on the scorecard. A 0 scratches
+              that row and needs a second tap.
+            </p>
+            {colored ? <p>1 and 6 are black, 2 and 5 are red, 3 and 4 are green.</p> : null}
+          </div>
+        </details>
+      </header>
 
-      <TurnBanner
-        mine={yourTurn}
-        error={err}
-        title={
-          matchOver
-            ? 'Match over'
-            : yourTurn
-              ? !state.hasRolled
-                ? 'Your turn — roll the dice'
-                : state.rollsLeft > 0
-                  ? 'Hold dice, roll again, or pick a score'
-                  : 'Pick a score box'
-              : thinking
-                ? `${actingName} is playing…`
-                : `${actingName}'s turn`
-        }
-        detail={matchOver ? '' : status}
-      />
+      <main className="yt-main">
+        <section className="yt-table" aria-label="Dice table">
+          <div className={`yt-status${yourTurn ? ' is-mine' : ''}`} role="status">
+            <strong>{err || status}</strong>
+            {five && !matchOver ? <em className="yt-five">{fiveLabel}!</em> : null}
+          </div>
 
-      <div className="yo-body">
-        <div className="yo-left">
           {matchOver ? (
-            <ResultPanel
-              title={`${winner?.name ?? 'Someone'} wins`}
-              note={
-                gameVariant === 'generala' && state.lastMessage?.includes('servida')
-                  ? state.lastMessage
-                  : `${winner ? playerTotal(winner, gameVariant) : 0} points`
-              }
-            >
-              {newMatch ? (
+            <div className="yt-result">
+              <p className="yt-kicker">{winners.length > 1 ? 'Tie game' : 'Winner'}</p>
+              <h3>
+                {winners.length > 1
+                  ? `${winners.map(nameOf).join(' & ')} tie!`
+                  : winners[0] === localIndex
+                    ? 'You win!'
+                    : `${nameOf(winners[0]!)} wins!`}
+              </h3>
+              <p className="yt-result-note">
+                {servida ? 'Generala servida on the first roll.' : `${top} points`}
+              </p>
+              <ol className="yt-standings">
+                {ranked.map((i) => (
+                  <li key={i} className={winners.includes(i) ? 'is-win' : ''}>
+                    <span>{nameOf(i)}</span>
+                    <b>{total(i)}</b>
+                  </li>
+                ))}
+              </ol>
+              <div className="yt-result-actions">
+                {newMatch ? (
+                  <button type="button" className="yt-btn is-primary" onClick={() => newMatch()}>
+                    Play again
+                  </button>
+                ) : null}
+                <button type="button" className="yt-btn" onClick={onExit}>
+                  Leave table
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className={`yt-tray${yourTurn ? ' is-live' : ''}`}>
+                <div className="yt-dice">
+                  {state.dice.map((d, i) => {
+                    const spinning = rolling && !(state.hasRolled && d.held)
+                    const blank = !state.hasRolled && !rolling
+                    const value = spinning ? ((tumble * 7 + i * 3) % 6) + 1 : d.value
+                    const color = colored && !blank ? dieColor(value) : null
+                    const cls = [
+                      'yt-die',
+                      d.held ? 'is-held' : '',
+                      spinning ? 'is-spin' : '',
+                      blank ? 'is-blank' : '',
+                      color ? `is-${color}` : '',
+                      !spinning && !d.held && rollKey ? 'is-land' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
+                    const aria = blank
+                      ? 'Unrolled die'
+                      : `Die ${value}${color ? `, ${color}` : ''}${d.held ? ', held' : ''}`
+                    const face = blank ? <span className="yt-blank" aria-hidden /> : <Pips value={value} />
+                    return (
+                      <div key={`${d.id}:${rollKey}`} className={`yt-slot${d.held ? ' is-held' : ''}`}>
+                        {canHold ? (
+                          <button
+                            type="button"
+                            className={cls}
+                            aria-label={aria}
+                            aria-pressed={d.held}
+                            onClick={() => play({ t: 'toggleHold', dieId: d.id })}
+                          >
+                            {face}
+                          </button>
+                        ) : (
+                          <div className={cls} role="img" aria-label={aria}>
+                            {face}
+                          </div>
+                        )}
+                        <span className="yt-hold" aria-hidden>
+                          {d.held ? 'Held' : canHold ? 'Hold' : ''}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+                {last && callout === last.seq && lastIndex >= 0 ? (
+                  <div key={last.seq} className="yt-callout" role="status">
+                    <span>{nameOf(lastIndex)}</span>
+                    <strong>{last.points === 0 ? 'Scratched' : `+${last.points + last.bonus}`}</strong>
+                    <small>
+                      {categoryLabel(last.category, gameVariant)}
+                      {last.bonus ? ` · ${last.bonus} bonus` : ''}
+                    </small>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="yt-controls">
+                <div className="yt-rolls">
+                  <span className="yt-roll-dots" aria-hidden>
+                    {[0, 1, 2].map((i) => (
+                      <i key={i} className={i < state.rollsLeft ? 'on' : ''} />
+                    ))}
+                  </span>
+                  <span>
+                    {state.rollsLeft} roll{state.rollsLeft === 1 ? '' : 's'} left
+                  </span>
+                </div>
                 <button
                   type="button"
-                  className="btn primary"
-                  onClick={() => {
-                    setViewing(null)
-                    newMatch()
-                  }}
+                  className="yt-btn is-primary yt-roll"
+                  disabled={!canRoll || heldCount === 5}
+                  onClick={() => play({ t: 'roll' })}
                 >
-                  New match
+                  {rolling
+                    ? 'Rolling…'
+                    : !yourTurn
+                      ? `Waiting for ${actingName}`
+                      : !state.hasRolled
+                        ? 'Roll dice'
+                        : state.rollsLeft <= 0
+                          ? 'No rolls left'
+                          : heldCount === 5
+                            ? 'All dice held'
+                            : heldCount > 0
+                              ? `Reroll ${5 - heldCount}`
+                              : 'Roll again'}
                 </button>
-              ) : null}
-              <button type="button" className="btn ghost" onClick={onExit}>
-                Leave table
-              </button>
-            </ResultPanel>
-          ) : (
-            <section className="yo-tray" aria-label="Dice">
-              <div className="yo-dice">
-                {state.dice.map((d) => (
-                  <DieFace
-                    key={d.id}
-                    die={d}
-                    rolling={rolling}
-                    waiting={!state.hasRolled && !rolling}
-                    colored={colored}
-                    onClick={canHold ? () => play({ t: 'toggleHold', dieId: d.id }) : undefined}
-                  />
-                ))}
               </div>
-              <div className="yo-rolls" aria-label={`${state.rollsLeft} rolls left`}>
-                {[0, 1, 2].map((i) => (
-                  <i key={i} className={i < state.rollsLeft ? 'is-on' : ''} />
-                ))}
-                <span>
-                  {state.rollsLeft} roll{state.rollsLeft === 1 ? '' : 's'} left
-                </span>
-              </div>
-              <button
-                type="button"
-                className="btn primary yo-roll"
-                disabled={!yourTurn || state.rollsLeft <= 0 || rolling}
-                onClick={() => play({ t: 'roll' })}
-              >
-                {rolling
-                  ? 'Rolling…'
-                  : !yourTurn
-                    ? `${actingName}'s dice`
-                    : state.hasRolled
-                      ? state.rollsLeft > 0
-                        ? 'Roll again'
-                        : 'No rolls left'
-                      : 'Roll dice'}
-              </button>
-              <p className="pt-note">
-                {colored
-                  ? '1 and 6 are black · 2 and 5 red · 3 and 4 green. Tap a die to hold it.'
-                  : 'Tap a die to hold it. Roll up to three times, then tap a score box.'}
-              </p>
-            </section>
+            </>
           )}
 
-          <div className="pt-seats" aria-label="Match scores">
-            {state.players.map((p, pi) => (
-              <Seat
-                key={p.id}
-                name={seatName(p.name, pi === localIndex)}
-                score={playerTotal(p, gameVariant)}
-                scoreLabel="Total points"
-                detail={`${p.turnsDone} of ${boxes} boxes filled`}
-                turn={!matchOver && state.current === pi}
-                winner={matchOver && p.id === state.winnerId}
-                tags={!matchOver && p.id === leaderId ? ['Lead'] : []}
-                selected={state.players.length > 1 && pi === viewIndex}
-                onClick={state.players.length > 1 ? () => setViewing(pi === localIndex ? null : pi) : undefined}
-              />
-            ))}
-          </div>
-          {state.players.length > 1 ? (
-            <p className="pt-note">Tap a player to see their scorecard.</p>
+          {!matchOver && state.players.length > 1 ? (
+            <ol className="yt-players" aria-label="Players">
+              {state.players.map((p, i) => (
+                <li key={p.id} className={i === state.current ? 'is-turn' : ''}>
+                  <span>{nameOf(i)}</span>
+                  <b>{total(i)}</b>
+                  <small>{i === state.current ? 'Playing' : leader === i ? 'In the lead' : `${p.turnsDone}/${boxes} boxes`}</small>
+                </li>
+              ))}
+            </ol>
           ) : null}
-        </div>
 
-        <section className="pt-panel" aria-label="Scorecard">
-          <div className="yo-card-head">
-            <h3>{ownCard ? 'Your scorecard' : `${viewed.name}'s scorecard`}</h3>
-            {ownCard ? (
-              previews ? <span className="pt-note">Gold boxes are open</span> : null
-            ) : (
-              <button type="button" className="btn ghost" onClick={() => setViewing(null)}>
-                Back to yours
-              </button>
-            )}
-          </div>
-          <div className="yo-card">
-            {renderCardCol(UPPER_CATEGORIES, 'Upper')}
-            {renderCardCol(lower, 'Lower')}
-          </div>
-          <div className="yo-box is-total">
-            <span>Total</span>
-            <strong>{playerTotal(viewed, gameVariant)}</strong>
-          </div>
-          {lastScore && state.hasRolled && !matchOver ? (
-            <p className="pt-note">{tableLine(lastScore)}</p>
+          {showUpperBonus && !matchOver ? (
+            <div className="yt-bonus">
+              <div>
+                <span>Your upper bonus</span>
+                <b>{goal ? `${myUpper} / ${goal.goal} for +${goal.reward}` : `+${upperBonus(you.card, gameVariant)} earned`}</b>
+              </div>
+              <i aria-hidden>
+                <i style={{ width: `${goal ? Math.min(100, (myUpper / goal.goal) * 100) : 100}%` }} />
+              </i>
+            </div>
+          ) : null}
+
+          {!matchOver ? (
+            <ol className="yt-log" aria-label="Recent scores">
+              {history.length === 0 ? (
+                <li>Scores will appear here.</li>
+              ) : (
+                history.map((l, i) => <li key={`${state.log.length}-${i}`}>{tableLine(l)}</li>)
+              )}
+            </ol>
           ) : null}
         </section>
-      </div>
+
+        <section className="yt-sheet" aria-label="Scorecard">
+          <table className={`yt-card yt-cols-${state.players.length}`}>
+            <thead>
+              <tr>
+                <th scope="col" className="yt-corner">
+                  {previews && !rolling ? 'Tap a row to score' : 'Scorecard'}
+                </th>
+                {state.players.map((p, i) => (
+                  <th key={p.id} scope="col" className={colClass(i)} title={p.name}>
+                    <span>{nameOf(i)}</span>
+                    <small>
+                      {winners.includes(i)
+                        ? 'Winner'
+                        : !matchOver && i === state.current
+                          ? 'Turn'
+                          : leader === i
+                            ? 'Lead'
+                            : `${p.turnsDone}/${boxes}`}
+                    </small>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {UPPER_CATEGORIES.map(row)}
+              {sumRow('Upper total', (i) => upperSubtotal(state.players[i]!.card))}
+              {showUpperBonus
+                ? sumRow(gameVariant === 'kismet' ? 'Bonus · 63 / 71 / 78' : 'Bonus · 63+', (i) =>
+                    upperBonus(state.players[i]!.card, gameVariant),
+                  )
+                : null}
+              <tr className="yt-gap" aria-hidden>
+                <td colSpan={state.players.length + 1} />
+              </tr>
+              {lower.map(row)}
+              {sumRow('Lower total', (i) => lowerSubtotal(state.players[i]!.card, gameVariant))}
+              {showFiveBonus
+                ? sumRow(`${gameVariant === 'kismet' ? 'Kismet' : 'Yotsy'} bonus`, (i) => state.players[i]!.yahtzeeBonuses)
+                : null}
+            </tbody>
+            <tfoot>{sumRow('Total', total, 'yt-total')}</tfoot>
+          </table>
+        </section>
+      </main>
     </div>
   )
 }

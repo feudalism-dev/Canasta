@@ -76,6 +76,8 @@ export type YotsyState = {
   lastMessage: string | null
   /** Brief note after scoring a box. */
   lastScoreNote: string | null
+  /** Most recent box filled, kept across turns for display. */
+  lastScore?: { playerId: string; category: YotsyCategory; points: number; bonus: number; seq: number } | null
 }
 
 export type YotsyMove =
