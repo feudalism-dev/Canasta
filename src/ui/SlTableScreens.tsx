@@ -22,6 +22,9 @@ import { BattleFleetSetup } from './BattleFleetSetup'
 import { WarfrontSetup } from './WarfrontSetup'
 import { CodeMasterSetup } from './CodeMasterSetup'
 import { HitStaySetup } from './HitStaySetup'
+import { GreedySetup } from './GreedySetup'
+import type { GreedyConfig } from '../core/greedy/engine'
+import { greedyRoster } from '../core/greedy/roster'
 import type { CodeMasterHouse, CodeMasterVariant } from '../core/codemaster/types'
 import { chairsFromOccupants, matchupSentence, type Occupant } from '../core/tableSeating'
 import { HandAndFootHouseFields, HouseRulesPreview } from './HouseFields'
@@ -130,6 +133,13 @@ type Props = {
   onHitstayExtraBot: (on: boolean) => void
   hitstayBots: number
   onHitstayBots: (n: number) => void
+  greedy: {
+    config: GreedyConfig
+    bots: number
+    players: number
+    onPlayers: (n: number) => void
+    onChange: (config: GreedyConfig, bots: number) => void
+  }
   onFamily: (family: GameFamily) => void
   partnership: boolean
   onPartnership: (v: boolean) => void
@@ -222,6 +232,7 @@ export function SlTableScreens({
   onHitstayExtraBot,
   hitstayBots,
   onHitstayBots,
+  greedy,
   onFamily,
   partnership,
   onPartnership,
@@ -296,6 +307,7 @@ export function SlTableScreens({
   const isWarfrontTable = family === 'warfront'
   const isCodemasterTable = family === 'codemaster'
   const isHitstayTable = family === 'hitstay'
+  const isGreedyTable = family === 'greedy'
   const isCanastaTable = family === 'canasta'
 
   const enterTable = async (name: string) => {
@@ -432,11 +444,21 @@ export function SlTableScreens({
     : hitstayMp
       ? hitStayMpRoster(hitstaySeated, hitstayBots)
       : hitStaySoloRoster(hitstaySeated, hitstayPlayerCount, hitstayExtraBot)
+  const greedySeats = !isGreedyTable
+    ? []
+    : hitstayMp
+      ? greedyRoster(hitstaySeated, greedy.bots)
+      : greedyRoster(hitstaySeated.slice(0, 1), greedy.players - 1)
+  const greedyNames = greedySeats.map((r) => (r.isBot ? `${r.name} (bot)` : r.name))
   const hitstayFfa = isHitstayTable
     ? { bots: Object.fromEntries(hitstayRoster.filter((r) => r.isBot).map((r) => [r.seatIndex, r.displayName])) }
-    : undefined
+    : isGreedyTable
+      ? { bots: Object.fromEntries(greedySeats.filter((r) => r.isBot).map((r) => [r.seat, r.name])) }
+      : undefined
   const hitstayNames = hitstayRoster.map((r) => (r.isBot ? `${r.displayName} (bot)` : r.displayName))
-  const matchup = isHitstayTable
+  const matchup = isGreedyTable
+    ? `Free-for-all with ${greedyNames.length} players: ${greedyNames.join(', ')}.`
+    : isHitstayTable
     ? `Free-for-all with ${hitstayNames.length} players: ${hitstayNames.join(', ')}.`
     : matchupSentence(chairsFromOccupants(seating, youSeat), youSeat)
 
@@ -484,7 +506,7 @@ export function SlTableScreens({
               setErr(
                 `${familyLabel(fam)} is not registered for this table owner yet. ` +
                   `Wear a Register box with GRANT_FAMILY set to "${fam}", complete registration, ` +
-                  `then use Refresh entitlements (or re-sit). Also recompile Parlor_Http if you just added this family.`,
+                  `then use Refresh entitlements (or re-sit).`,
               )
             }}
             onPick={(fam) => {
@@ -544,7 +566,9 @@ export function SlTableScreens({
                                 ? 'Code Master'
                                 : isHitstayTable
                                   ? 'Hit, Stay'
-                                  : 'Hand & Foot / Canasta'}
+                                  : isGreedyTable
+                                    ? 'Greedy'
+                                    : 'Hand & Foot / Canasta'}
         </h1>
         {isHub && mode === 'idle' ? (
           <button
@@ -597,6 +621,8 @@ export function SlTableScreens({
           <p className="muted">Code Master — crack the code. Use All games when idle to switch.</p>
         ) : isHitstayTable ? (
           <p className="muted">Hit, Stay — closest to the limit. Use All games when idle to switch.</p>
+        ) : isGreedyTable ? (
+          <p className="muted">Greedy — push your luck with six dice.</p>
         ) : null}
         <label>
           Name
@@ -659,6 +685,19 @@ export function SlTableScreens({
             disabled={!canEditRules || seatedBrowser}
             busy={busy}
             onStartSolo={() => void onStartSolo()}
+          />
+        ) : isGreedyTable ? (
+          <GreedySetup
+            config={greedy.config}
+            onConfig={(c) => greedy.onChange(c, greedy.bots)}
+            playerCount={greedy.players}
+            onPlayerCount={greedy.onPlayers}
+            multiplayer={
+              hitstayMp
+                ? { humans: hitstayHumans, bots: greedy.bots, onBots: (n) => greedy.onChange(greedy.config, n) }
+                : undefined
+            }
+            disabled={!canEditRules || seatedBrowser}
           />
         ) : isHitstayTable ? (
           <HitStaySetup
@@ -1016,6 +1055,8 @@ export function SlTableScreens({
                       ? 'Solo fills empty seats with bots. Capture depots/ports for PP & VP. Multiplayer: Create room — empty chairs become bots. 2v2 uses opposite seats as partners.'
                     : isCodemasterTable
                       ? 'Solo races the secret code (bots fill extra seats). Multiplayer peer lobby comes next — for now use Solo vs Computer at the table.'
+                    : isGreedyTable
+                      ? 'Solo plays against bots. Multiplayer: Create with 2+ humans, add bots up to 4 players, Ready up, and the host starts.'
                     : isHitstayTable
                       ? 'Solo plays against bots. Multiplayer: Create with 2+ humans, add up to 3 bots, Ready up, and the host starts.'
                     : isRummyTable
@@ -1215,7 +1256,7 @@ export function SlTableScreens({
                   const notJoined = sitting.filter((r) => !r.joined)
                   if (notJoined.length) {
                     setErr(
-                      `${notJoined.map((r) => r.name).join(', ')} must Join before Start.${isHitstayTable ? '' : ' Switch seats first if the teams are wrong.'}`,
+                      `${notJoined.map((r) => r.name).join(', ')} must Join before Start.${isHitstayTable || isGreedyTable ? '' : ' Switch seats first if the teams are wrong.'}`,
                     )
                     return
                   }

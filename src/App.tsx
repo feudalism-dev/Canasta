@@ -23,6 +23,16 @@ import { CodeMasterBoard } from './ui/CodeMasterBoard'
 import { CodeMasterSetup } from './ui/CodeMasterSetup'
 import { HitStayBoard } from './ui/HitStayBoard'
 import { HitStaySetup } from './ui/HitStaySetup'
+import { GreedyBoard } from './ui/GreedyBoard'
+import { GreedySetup } from './ui/GreedySetup'
+import { DEFAULT_GREEDY, type GreedyConfig } from './core/greedy/engine'
+import {
+  createGreedyHost,
+  joinGreedyRoom,
+  startGreedySolo,
+  type GreedyController,
+  type GreedyPeerSession,
+} from './net/greedySession'
 import { SlTableScreens } from './ui/SlTableScreens'
 import { ParkedHud } from './ui/ParkedHud'
 import { Scoreboard } from './ui/Scoreboard'
@@ -165,6 +175,7 @@ function AppInner() {
   const urlPlayWarfront = urlPlay === 'warfront'
   const urlPlayCodeMaster = urlPlay === 'codemaster'
   const urlPlayHitStay = urlPlay === 'hitstay'
+  const urlPlayGreedy = urlPlay === 'greedy'
   const [screen, setScreen] = useState<Screen>(
     tableHud || seatedBrowser
       ? 'sl'
@@ -178,7 +189,8 @@ function AppInner() {
           urlPlayBattleFleet ||
           urlPlayWarfront ||
           urlPlayCodeMaster ||
-          urlPlayHitStay
+          urlPlayHitStay ||
+          urlPlayGreedy
         ? 'game'
         : 'menu',
   )
@@ -192,6 +204,7 @@ function AppInner() {
       if (play === 'warfront') return 'warfront'
       if (play === 'codemaster') return 'codemaster'
       if (play === 'hitstay') return 'hitstay'
+      if (play === 'greedy') return 'greedy'
       if (play === 'rowshambo') return 'rowshambo'
       if (play === 'yotsy') return 'yotsy'
       if (play === 'phaseit') return 'phaseit'
@@ -271,6 +284,12 @@ function AppInner() {
   const [hitstayLocal, setHitstayLocal] = useState<HitStayLocalSession | null>(null)
   const [hitstayPeer, setHitstayPeer] = useState<HitStayPeerSession | null>(null)
   const [hitstayError, setHitstayError] = useState<string | null>(null)
+  const [greedyConfig, setGreedyConfig] = useState<GreedyConfig>(DEFAULT_GREEDY)
+  const [greedyPlayers, setGreedyPlayers] = useState(2)
+  const [greedyBots, setGreedyBots] = useState(0)
+  const [greedyPlay, setGreedyPlay] = useState(urlPlayGreedy)
+  const [greedyLocal, setGreedyLocal] = useState<GreedyController | null>(null)
+  const [greedyPeer, setGreedyPeer] = useState<GreedyPeerSession | null>(null)
   const [partnership, setPartnership] = useState(true)
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal')
   const [house, setHouse] = useState<HouseRules>({ ...DEFAULT_HOUSE })
@@ -414,7 +433,11 @@ function AppInner() {
       battlefleetUi ||
       warfrontUi ||
       codemasterUi ||
-      hitstayUi
+      hitstayUi ||
+      family === 'greedy' ||
+      greedyPlay ||
+      Boolean(greedyLocal) ||
+      Boolean(greedyPeer)
     return (
       <div className="app-frame" style={{ '--felt': '#0c1f18' } as CSSProperties}>
         <AppChrome
@@ -422,6 +445,7 @@ function AppInner() {
           family={family}
           parked={Boolean(slBoot?.parked)}
           roomCode={
+            greedyPeer?.roomCode ||
             hitstayPeer?.roomCode ||
             battlefleetPeer?.roomCode ||
           warfrontPeer?.roomCode ||
@@ -497,7 +521,10 @@ function AppInner() {
               codemasterLocal ||
               hitstayPlay ||
               hitstayLocal ||
-              hitstayPeer?.state)
+              hitstayPeer?.state ||
+              greedyPlay ||
+              greedyLocal ||
+              greedyPeer?.state)
               ? () => void leaveToMenu(true)
               : undefined
           }
@@ -534,7 +561,9 @@ function AppInner() {
         warfrontPeer?.state ||
         codemasterLocal ||
         hitstayLocal ||
-        hitstayPeer?.state) &&
+        hitstayPeer?.state ||
+        greedyLocal ||
+        greedyPeer?.state) &&
       screen === 'sl'
     )
       setScreen('game')
@@ -562,6 +591,8 @@ function AppInner() {
     codemasterLocal,
     hitstayLocal,
     hitstayPeer?.state,
+    greedyLocal,
+    greedyPeer?.state,
     tick,
   ])
 
@@ -674,6 +705,19 @@ function AppInner() {
     if (!codemasterLocal) return
     return codemasterLocal.onChange(() => setTick((t) => t + 1))
   }, [codemasterLocal])
+
+  useEffect(() => {
+    if (!greedyLocal) return
+    return greedyLocal.onChange(() => setTick((t) => t + 1))
+  }, [greedyLocal])
+
+  useEffect(() => {
+    if (!greedyPeer) return
+    const off = greedyPeer.onChange(() => setTick((t) => t + 1))
+    // The host's lobby can arrive before this subscription exists.
+    setTick((t) => t + 1)
+    return off
+  }, [greedyPeer])
 
   useEffect(() => {
     if (!hitstayLocal) return
@@ -879,12 +923,17 @@ function AppInner() {
     hitstayLocal?.destroy()
     hitstayPeer?.destroy()
     setHitstayPeer(null)
+    greedyLocal?.destroy()
+    greedyPeer?.destroy()
+    setGreedyLocal(null)
+    setGreedyPeer(null)
+    setGreedyPlay(false)
     setCodemasterLocal(null)
     setCodemasterPlay(false)
     setHitstayLocal(null)
     setHitstayPlay(false)
-    if (fam === 'hitstay') {
-      const n = Math.max(2, Math.min(4, hitstayPlayerCount))
+    if (fam === 'hitstay' || fam === 'greedy') {
+      const n = Math.max(2, Math.min(4, fam === 'greedy' ? greedyPlayers : hitstayPlayerCount))
       if (tableHud && slBoot?.slCap) {
         try {
           await tableClaimSolo(slBoot.slCap, slBoot.uid, slBoot.seat, n)
@@ -892,7 +941,6 @@ function AppInner() {
           push(e instanceof Error ? e.message : 'Could not claim table')
         }
       }
-      const ctrl = startHitStaySolo(name, n, hitstayExtraBot)
       setLocal(null)
       setPeer(null)
       setRummyPeer(null)
@@ -914,7 +962,6 @@ function AppInner() {
       setWarfrontPeer(null)
       setWarfrontLocal(null)
       setCodemasterLocal(null)
-      setHitstayLocal(ctrl)
       setHitstayError(null)
       setRummyPlay(false)
       setTrickPlay(false)
@@ -926,9 +973,17 @@ function AppInner() {
       setBattlefleetPlay(false)
       setWarfrontPlay(false)
       setCodemasterPlay(false)
-      setHitstayPlay(true)
       slMatchKind.current = tableHud ? 'solo' : 'none'
       setScreen('game')
+      if (fam === 'greedy') {
+        setGreedyLocal(startGreedySolo(name, n, greedyConfig))
+        setGreedyPlay(true)
+        push(`Greedy — ${n} players.`)
+        return
+      }
+      const ctrl = startHitStaySolo(name, n, hitstayExtraBot)
+      setHitstayLocal(ctrl)
+      setHitstayPlay(true)
       push(`Hit, Stay — ${ctrl.state.players.length} players.`)
       return
     }
@@ -1436,6 +1491,11 @@ function AppInner() {
     hitstayLocal?.destroy()
     hitstayPeer?.destroy()
     setHitstayPeer(null)
+    greedyLocal?.destroy()
+    greedyPeer?.destroy()
+    setGreedyLocal(null)
+    setGreedyPeer(null)
+    setGreedyPlay(false)
     setPeer(null)
     setLocal(null)
     setRummyPeer(null)
@@ -1575,7 +1635,8 @@ function AppInner() {
     !battlefleetPeer?.state &&
     !warfrontLocal &&
     !warfrontPeer?.state &&
-    !hitstayPeer?.state
+    !hitstayPeer?.state &&
+    !greedyPeer?.state
   ) {
     return wrap(
       <SlTableScreens
@@ -1638,6 +1699,7 @@ function AppInner() {
             family !== 'warfront' &&
             family !== 'codemaster' &&
             family !== 'hitstay' &&
+            family !== 'greedy' &&
             loadMatchResume({ uid: slBoot.uid, seat: slBoot.seat, tableId: slBoot.tableId }),
         )}
         ichiVariant={ichiVariant}
@@ -1752,6 +1814,17 @@ function AppInner() {
           setHitstayBots(n)
           hitstayPeer?.setBotCount(n)
         }}
+        greedy={{
+          config: greedyPeer && !greedyPeer.isHost ? greedyPeer.config : greedyConfig,
+          bots: greedyPeer && !greedyPeer.isHost ? greedyPeer.bots : greedyBots,
+          players: greedyPlayers,
+          onPlayers: setGreedyPlayers,
+          onChange: (config, bots) => {
+            setGreedyConfig(config)
+            setGreedyBots(bots)
+            greedyPeer?.configure(config, bots)
+          },
+        }}
         onCreatedMp={async (roomCode, st) => {
           peer?.destroy()
           local?.destroy()
@@ -1765,6 +1838,21 @@ function AppInner() {
           battlefleetPeer?.destroy()
           hitstayPeer?.destroy()
           setHitstayPeer(null)
+          greedyPeer?.destroy()
+          setGreedyPeer(null)
+          if (family === 'greedy' || resolveTableFamily(st.family) === 'greedy') {
+            const session = await createGreedyHost(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+              config: greedyConfig,
+              bots: greedyBots,
+            })
+            setGreedyPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
           if (family === 'hitstay' || resolveTableFamily(st.family) === 'hitstay') {
             const session = await createHitStayPeerHost(name, {
               roomCode,
@@ -2025,6 +2113,19 @@ function AppInner() {
           battlefleetPeer?.destroy()
           hitstayPeer?.destroy()
           setHitstayPeer(null)
+          greedyPeer?.destroy()
+          setGreedyPeer(null)
+          if (family === 'greedy' || resolveTableFamily(st.family) === 'greedy') {
+            const session = await joinGreedyRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setGreedyPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
           if (family === 'hitstay' || resolveTableFamily(st.family) === 'hitstay') {
             const session = await joinHitStayPeerRoom(roomCode, name, {
               avatarUid: slBoot.uid,
@@ -2233,7 +2334,9 @@ function AppInner() {
           const occupants = (tableStatus?.roster || [])
             .filter((r) => r.seat >= 0 && r.joined)
             .map((r) => ({ seat: r.seat, name: r.name, uid: r.uid, joined: true }))
-          if (family === 'hitstay') {
+          if (family === 'greedy') {
+            greedyPeer?.startMatch(occupants)
+          } else if (family === 'hitstay') {
             hitstayPeer?.startMatch(occupants)
           } else if (family === 'warfront') {
             warfrontPeer?.startMatch(occupants)
@@ -2272,6 +2375,8 @@ function AppInner() {
           setWarfrontPeer(null)
           hitstayPeer?.destroy()
           setHitstayPeer(null)
+          greedyPeer?.destroy()
+          setGreedyPeer(null)
           setWarfrontLocal(null)
           setPeer(null)
           setRummyPeer(null)
@@ -2298,6 +2403,8 @@ function AppInner() {
           setWarfrontPeer(null)
           hitstayPeer?.destroy()
           setHitstayPeer(null)
+          greedyPeer?.destroy()
+          setGreedyPeer(null)
           setWarfrontLocal(null)
           setPeer(null)
           setRummyPeer(null)
@@ -2311,6 +2418,7 @@ function AppInner() {
           slMatchKind.current = 'none'
         }}
         peerHasState={Boolean(
+          greedyPeer?.state ||
           hitstayPeer?.state ||
           peer?.state ||
             rummyPeer?.state ||
@@ -2335,6 +2443,19 @@ function AppInner() {
           battlefleetPeer?.destroy()
           hitstayPeer?.destroy()
           setHitstayPeer(null)
+          greedyPeer?.destroy()
+          setGreedyPeer(null)
+          if (family === 'greedy') {
+            const session = await joinGreedyRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setGreedyPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
           if (family === 'hitstay') {
             const session = await joinHitStayPeerRoom(roomCode, name, {
               avatarUid: slBoot.uid,
@@ -2532,6 +2653,7 @@ function AppInner() {
           slMatchKind.current = 'mp'
         }}
         peerRoomCode={
+          greedyPeer?.roomCode ||
           hitstayPeer?.roomCode ||
           battlefleetPeer?.roomCode ||
           rowshamboPeer?.roomCode ||
@@ -2543,6 +2665,7 @@ function AppInner() {
           peer?.roomCode
         }
         peerSeats={
+          greedyPeer?.seats ||
           hitstayPeer?.seats ||
           battlefleetPeer?.seats ||
           warfrontPeer?.seats ||
@@ -2556,6 +2679,7 @@ function AppInner() {
           peer?.seats
         }
         isPeerHost={
+          greedyPeer?.isHost ??
           hitstayPeer?.isHost ??
           battlefleetPeer?.isHost ??
           warfrontPeer?.isHost ??
@@ -2569,6 +2693,7 @@ function AppInner() {
           peer?.isHost
         }
         onPeerReadyToggle={(ready) => {
+          greedyPeer?.setReady(ready)
           hitstayPeer?.setReady(ready)
           battlefleetPeer?.setReady(ready)
           warfrontPeer?.setReady(ready)
@@ -2588,6 +2713,27 @@ function AppInner() {
           setCoachTips(on)
         }}
       />,
+    )
+  }
+
+  const greedyCtrl = greedyPeer?.state ? greedyPeer : greedyLocal
+  if (greedyCtrl?.state) {
+    return wrap(<GreedyBoard ctrl={greedyCtrl} onExit={() => void leaveToMenu(true)} />)
+  }
+  if (greedyPlay && screen === 'game') {
+    return wrap(
+      <div className="gr-setup-wrap">
+        <GreedySetup
+          config={greedyConfig}
+          onConfig={setGreedyConfig}
+          playerCount={greedyPlayers}
+          onPlayerCount={setGreedyPlayers}
+          onStartSolo={() => {
+            setFamily('greedy')
+            void startLocal('greedy')
+          }}
+        />
+      </div>,
     )
   }
 

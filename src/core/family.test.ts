@@ -91,6 +91,13 @@ describe('family lock', () => {
     expect(normalizeFamily('hs')).toBe('hitstay')
   })
 
+  it('recognizes greedy family', () => {
+    expect(normalizeFamily('greedy')).toBe('greedy')
+    expect(resolveTableFamily('greedy')).toBe('greedy')
+    expect(familyHintPresent('greedy')).toBe(true)
+    expect(normalizeFamily('farkle')).toBe('greedy')
+  })
+
   it('detects whether a real family hint exists', () => {
     expect(familyHintPresent(undefined, '')).toBe(false)
     expect(familyHintPresent('rummy')).toBe(true)
