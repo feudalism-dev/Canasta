@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs'
+import type { DataConnection, Peer } from 'peerjs'
 import {
   applyGreedyMove,
   createGreedy,
@@ -11,6 +11,7 @@ import {
 } from '../core/greedy/engine'
 import { clampGreedyBots, greedyId, greedyRoster, type GreedySeat } from '../core/greedy/roster'
 import { COMPUTER_NAMES, type Occupant } from '../core/tableSeating'
+import { linkToHost, openPeer } from './peerLink'
 
 export type GreedyController = {
   state: GreedyState | null
@@ -150,21 +151,6 @@ export type GreedyPeerSession = GreedyController & {
 
 type Opts = { avatarUid?: string; seat?: number; config?: GreedyConfig; bots?: number }
 
-function waitFor(target: Peer | DataConnection, label: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error(`${label} timed out`)), 12000)
-    const ev = target as unknown as { on: (e: string, f: (x?: unknown) => void) => void }
-    ev.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    ev.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
-}
-
 function drop(peer: Peer) {
   try {
     peer.destroy()
@@ -175,23 +161,15 @@ function drop(peer: Peer) {
 
 export async function createGreedyHost(code: string, name: string, opts: Opts): Promise<GreedyPeerSession> {
   const room = code.toUpperCase()
-  const peer = new Peer(`greedy-${room}-host`)
-  try {
-    await waitFor(peer, 'Peer open')
-  } catch (e) {
-    drop(peer)
-    throw e
-  }
+  const peer = await openPeer(`greedy-${room}-host`)
   return buildGreedySession(peer, room, true, name, undefined, opts)
 }
 
 export async function joinGreedyRoom(code: string, name: string, opts: Opts): Promise<GreedyPeerSession> {
   const room = code.toUpperCase()
-  const peer = new Peer()
+  const peer = await openPeer()
   try {
-    await waitFor(peer, 'Peer open')
-    const conn = peer.connect(`greedy-${room}-host`, { reliable: true })
-    await waitFor(conn, 'Connect')
+    const conn = await linkToHost(peer, `greedy-${room}-host`)
     return buildGreedySession(peer, room, false, name, conn, opts)
   } catch (e) {
     drop(peer)

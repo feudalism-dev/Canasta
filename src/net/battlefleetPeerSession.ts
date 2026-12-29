@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs'
+import type { DataConnection, Peer } from 'peerjs'
 import {
   BATTLEFLEET_BOT_SHOT_MS,
   battleFleetBotShouldAct,
@@ -19,6 +19,7 @@ import type {
 } from '../core/battlefleet/types'
 import type { Occupant } from '../core/tableSeating'
 import { MATCH_RESUME_GRACE_MS } from './matchResume'
+import { linkToHost, openPeer } from './peerLink'
 
 export type BattleFleetLobbySeat = {
   id: string
@@ -53,34 +54,6 @@ function roomCode(): string {
   let s = ''
   for (let i = 0; i < 5; i++) s += alphabet[Math.floor(Math.random() * alphabet.length)]
   return s
-}
-
-function waitOpen(peer: Peer): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Peer open timed out')), 12000)
-    peer.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    peer.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
-}
-
-function waitConn(conn: DataConnection): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Connect timed out')), 12000)
-    conn.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    conn.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
 }
 
 function clampPlayerCount(n: number, mode: BattleFleetMode): number {
@@ -171,17 +144,7 @@ export async function createBattleFleetPeerHost(
   opts?: BattleFleetHostOpts,
 ): Promise<BattleFleetPeerSession> {
   const code = (opts?.roomCode || roomCode()).toUpperCase()
-  const peer = new Peer(`battlefleet-${code}-host`)
-  try {
-    await waitOpen(peer)
-  } catch (e) {
-    try {
-      peer.destroy()
-    } catch {
-      /* ignore */
-    }
-    throw e
-  }
+  const peer = await openPeer(`battlefleet-${code}-host`)
   return buildBattleFleetSession(peer, code, true, playerName, undefined, opts)
 }
 
@@ -190,11 +153,9 @@ export async function joinBattleFleetPeerRoom(
   playerName: string,
   opts?: { avatarUid?: string; seat?: number },
 ): Promise<BattleFleetPeerSession> {
-  const peer = new Peer()
+  const peer = await openPeer()
   try {
-    await waitOpen(peer)
-    const conn = peer.connect(`battlefleet-${code.toUpperCase()}-host`, { reliable: true })
-    await waitConn(conn)
+    const conn = await linkToHost(peer, `battlefleet-${code.toUpperCase()}-host`)
     return buildBattleFleetSession(peer, code.toUpperCase(), false, playerName, conn, opts)
   } catch (e) {
     try {

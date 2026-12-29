@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs'
+import type { DataConnection, Peer } from 'peerjs'
 import { pumpYotsyBots } from '../ai/yotsyBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applyYotsyMove } from '../core/yotsy/rules'
@@ -7,6 +7,7 @@ import type { YotsyMove, YotsyState, YotsyVariant } from '../core/yotsy/types'
 import { clampYotsyPlayerCount, normalizeYotsyVariant } from '../core/yotsy/variants'
 import type { Occupant } from '../core/tableSeating'
 import { MATCH_RESUME_GRACE_MS } from './matchResume'
+import { linkToHost, openPeer } from './peerLink'
 
 export type YotsyLobbySeat = {
   id: string
@@ -33,34 +34,6 @@ function roomCode(): string {
   let s = ''
   for (let i = 0; i < 5; i++) s += alphabet[Math.floor(Math.random() * alphabet.length)]
   return s
-}
-
-function waitOpen(peer: Peer): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Peer open timed out')), 12000)
-    peer.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    peer.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
-}
-
-function waitConn(conn: DataConnection): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Connect timed out')), 12000)
-    conn.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    conn.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
 }
 
 /** Build 2–4 player roster from table occupants (empty seats → bots). Free-for-all. */
@@ -132,17 +105,7 @@ export async function createYotsyPeerHost(
   opts?: YotsyHostOpts,
 ): Promise<YotsyPeerSession> {
   const code = (opts?.roomCode || roomCode()).toUpperCase()
-  const peer = new Peer(`yotsy-${code}-host`)
-  try {
-    await waitOpen(peer)
-  } catch (e) {
-    try {
-      peer.destroy()
-    } catch {
-      /* ignore */
-    }
-    throw e
-  }
+  const peer = await openPeer(`yotsy-${code}-host`)
   return buildYotsySession(peer, code, true, playerName, undefined, opts)
 }
 
@@ -151,11 +114,9 @@ export async function joinYotsyPeerRoom(
   playerName: string,
   opts?: { avatarUid?: string; seat?: number },
 ): Promise<YotsyPeerSession> {
-  const peer = new Peer()
+  const peer = await openPeer()
   try {
-    await waitOpen(peer)
-    const conn = peer.connect(`yotsy-${code.toUpperCase()}-host`, { reliable: true })
-    await waitConn(conn)
+    const conn = await linkToHost(peer, `yotsy-${code.toUpperCase()}-host`)
     return buildYotsySession(peer, code.toUpperCase(), false, playerName, conn, opts)
   } catch (e) {
     try {

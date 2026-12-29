@@ -58,6 +58,7 @@ import {
   normalizeHouse,
 } from '../core/houseRules'
 import { clearMatchResume } from '../net/matchResume'
+import { canRetryLink, onHostLost, PeerLinkError } from '../net/peerLink'
 import {
   tableClaimBrowser,
   tableCreate,
@@ -662,16 +663,15 @@ export function SlTableScreens({
             await onJoinedMp(code, st)
             break
           } catch (peerErr) {
-            if (!auto || attempt >= 2) throw peerErr
+            if (!auto || attempt >= 2 || !canRetryLink(peerErr)) throw peerErr
             await new Promise((r) => window.setTimeout(r, 1500))
           }
         }
         setStatus(`Joined ${hostName}’s lobby.`)
       } catch (peerErr) {
-        setErr(
-          `${peerErr instanceof Error ? peerErr.message : 'Couldn’t connect to the host.'} Try reconnecting or Play match in browser.`,
-        )
-        setStatus(`Joined room ${code}`)
+        const why = peerErr instanceof Error ? peerErr.message : 'Couldn’t connect to the host.'
+        setErr(peerErr instanceof PeerLinkError ? why : `${why} Try reconnecting or Play match in browser.`)
+        setStatus('')
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Join failed')
@@ -704,7 +704,20 @@ export function SlTableScreens({
       autoJoined.current = roomCode
       setBusy(true)
       setJoining(true)
-      void Promise.resolve(rejoinRef.current?.(roomCode.toUpperCase()))
+      const rejoin = async () => {
+        // A host whose HUD just reloaded needs a few seconds to open the room again.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await rejoinRef.current?.(roomCode.toUpperCase())
+            return
+          } catch (e) {
+            if (attempt >= 2 || !canRetryLink(e)) throw e
+            await new Promise((r) => window.setTimeout(r, 1500))
+          }
+        }
+      }
+      setErr('')
+      void rejoin()
         .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Reconnect failed'))
         .finally(() => {
           setJoining(false)
@@ -713,6 +726,43 @@ export function SlTableScreens({
     }, 800)
     return () => window.clearTimeout(id)
   }, [lostLobby, busy, roomCode, setBusy])
+
+  const hostLostRef = useRef<() => void>(() => {})
+  hostLostRef.current = () => {
+    if (peerHasState || isPeerHost || seatedBrowser) return
+    autoJoined.current = ''
+    onDetachPeer?.()
+  }
+  useEffect(() => onHostLost(() => hostLostRef.current()), [])
+
+  // The host's room lives in this page, so a HUD reload has to open it again before anyone can join.
+  const lostRoom =
+    !seatedBrowser && entered && mode === 'lobby' && iAmHost && Boolean(roomCode) && familyKnown && !peerLive
+  const [reopenTries, setReopenTries] = useState(0)
+  const reopening = lostRoom && reopenTries < 4
+  const reopenRef = useRef<() => Promise<void>>(async () => {})
+  reopenRef.current = async () => {
+    if (table) await onCreatedMp(roomCode, table)
+  }
+  useEffect(() => {
+    if (!reopening || busy) return
+    const id = window.setTimeout(() => {
+      setBusy(true)
+      void reopenRef
+        .current()
+        .then(() => {
+          setErr('')
+          setReopenTries(0)
+          setStatus('Your lobby is open again.')
+        })
+        .catch((e: unknown) => {
+          setErr(e instanceof Error ? e.message : 'Couldn’t reopen the lobby.')
+          setReopenTries((n) => n + 1)
+        })
+        .finally(() => setBusy(false))
+    }, 1000 + reopenTries * 3000)
+    return () => window.clearTimeout(id)
+  }, [reopening, busy, reopenTries, setBusy, setStatus])
 
   const closedLobby =
     !seatedBrowser && entered && Boolean(table?.ok) && mode === 'idle' && !roomCode && Boolean(peerRoomCode) && !peerHasState
@@ -1252,13 +1302,16 @@ export function SlTableScreens({
                 {connecting ? (
                   <p className="lb-note" role="status">Connecting to the lobby…</p>
                 ) : null}
-                {!peerLive && iJoined && !connecting && !busy && !matchWithoutState ? (
+                {reopening && !busy ? (
+                  <p className="lb-note" role="status">Reopening your lobby…</p>
+                ) : null}
+                {!peerLive && iJoined && !connecting && !busy && !reopening && !matchWithoutState ? (
                   <p className="error">
                     {iAmHost
                       ? 'This lobby lost its connection. Close the lobby and host a new one.'
                       : seatedBrowser
                       ? 'You’re not connected to the host yet. Reload this page or ask the host to recreate the match.'
-                      : 'This HUD couldn’t connect to the host. Try Play match in browser.'}
+                      : 'You’re not connected to the host yet.'}
                   </p>
                 ) : null}
                 {matchWithoutState ? (

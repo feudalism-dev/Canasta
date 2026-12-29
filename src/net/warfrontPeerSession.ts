@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs'
+import type { DataConnection, Peer } from 'peerjs'
 import {
   WARFRONT_BOT_MS,
   fillWarfrontBots,
@@ -16,6 +16,7 @@ import type {
   WarfrontTheater,
 } from '../core/warfront/types'
 import type { Occupant } from '../core/tableSeating'
+import { linkToHost, openPeer } from './peerLink'
 
 export type WarfrontLobbySeat = {
   id: string
@@ -52,34 +53,6 @@ function roomCode(): string {
   let s = ''
   for (let i = 0; i < 5; i++) s += alphabet[Math.floor(Math.random() * alphabet.length)]
   return s
-}
-
-function waitOpen(peer: Peer): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Peer open timed out')), 12000)
-    peer.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    peer.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
-}
-
-function waitConn(conn: DataConnection): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Connect timed out')), 12000)
-    conn.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    conn.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
 }
 
 function clampPlayerCount(n: number, align: WarfrontAlign): number {
@@ -161,17 +134,7 @@ export async function createWarfrontPeerHost(
   opts?: WarfrontHostOpts,
 ): Promise<WarfrontPeerSession> {
   const code = (opts?.roomCode || roomCode()).toUpperCase()
-  const peer = new Peer(`warfront-${code}-host`)
-  try {
-    await waitOpen(peer)
-  } catch (e) {
-    try {
-      peer.destroy()
-    } catch {
-      /* ignore */
-    }
-    throw e
-  }
+  const peer = await openPeer(`warfront-${code}-host`)
   return buildSession(peer, code, true, playerName, undefined, opts)
 }
 
@@ -180,11 +143,9 @@ export async function joinWarfrontPeerRoom(
   playerName: string,
   opts?: { avatarUid?: string; seat?: number },
 ): Promise<WarfrontPeerSession> {
-  const peer = new Peer()
+  const peer = await openPeer()
   try {
-    await waitOpen(peer)
-    const conn = peer.connect(`warfront-${code.toUpperCase()}-host`, { reliable: true })
-    await waitConn(conn)
+    const conn = await linkToHost(peer, `warfront-${code.toUpperCase()}-host`)
     return buildSession(peer, code.toUpperCase(), false, playerName, conn, opts)
   } catch (e) {
     try {

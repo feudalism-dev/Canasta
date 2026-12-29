@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs'
+import type { DataConnection, Peer } from 'peerjs'
 import { pumpComputers } from '../ai/computerTurns'
 import type { AiDifficulty } from '../ai/heuristic'
 import { cloneState, createMatch } from '../core/state'
@@ -8,6 +8,7 @@ import { DEFAULT_HOUSE, normalizeHouse } from '../core/houseRules'
 import type { HouseRules, Variant } from '../core/types'
 import { playDealSfx, playSfxForMove } from '../ui/sfx'
 import { MATCH_RESUME_GRACE_MS } from './matchResume'
+import { linkToHost, openPeer } from './peerLink'
 
 export type LobbySeat = {
   id: string
@@ -87,17 +88,7 @@ export type PeerSession = {
 
 export async function createPeerHost(playerName: string, opts?: PeerHostOptions): Promise<PeerSession> {
   const code = (opts?.roomCode || roomCode()).toUpperCase()
-  const peer = new Peer(`canasta-${code}-host`)
-  try {
-    await waitOpen(peer)
-  } catch (e) {
-    try {
-      peer.destroy()
-    } catch {
-      /* ignore */
-    }
-    throw e
-  }
+  const peer = await openPeer(`canasta-${code}-host`)
   return buildSession(peer, code, true, playerName, undefined, opts)
 }
 
@@ -106,11 +97,9 @@ export async function joinPeerRoom(
   playerName: string,
   opts?: PeerJoinOptions,
 ): Promise<PeerSession> {
-  const peer = new Peer()
+  const peer = await openPeer()
   try {
-    await waitOpen(peer)
-    const conn = peer.connect(`canasta-${code.toUpperCase()}-host`, { reliable: true })
-    await waitConn(conn)
+    const conn = await linkToHost(peer, `canasta-${code.toUpperCase()}-host`)
     return buildSession(peer, code.toUpperCase(), false, playerName, conn, opts)
   } catch (e) {
     try {
@@ -120,44 +109,6 @@ export async function joinPeerRoom(
     }
     throw e
   }
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error(`${label} timed out`)), ms)
-    p.then(
-      (v) => {
-        window.clearTimeout(timer)
-        resolve(v)
-      },
-      (e) => {
-        window.clearTimeout(timer)
-        reject(e)
-      },
-    )
-  })
-}
-
-function waitOpen(peer: Peer, ms = 12000): Promise<void> {
-  return withTimeout(
-    new Promise<void>((resolve, reject) => {
-      peer.on('open', () => resolve())
-      peer.on('error', (e) => reject(e))
-    }),
-    ms,
-    'Peer broker',
-  )
-}
-
-function waitConn(conn: DataConnection, ms = 12000): Promise<void> {
-  return withTimeout(
-    new Promise<void>((resolve, reject) => {
-      conn.on('open', () => resolve())
-      conn.on('error', (e) => reject(e))
-    }),
-    ms,
-    'Peer host link',
-  )
 }
 
 function buildSession(

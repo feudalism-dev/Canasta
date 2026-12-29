@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs'
+import type { DataConnection, Peer } from 'peerjs'
 import { pumpSkippoBots } from '../ai/skippoBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applySkippoMove } from '../core/skippo/rules'
@@ -7,6 +7,7 @@ import type { SkippoMove, SkippoState, SkippoVariant } from '../core/skippo/type
 import { clampSkippoPlayerCount } from '../core/skippo/variants'
 import type { Occupant } from '../core/tableSeating'
 import { MATCH_RESUME_GRACE_MS } from './matchResume'
+import { linkToHost, openPeer } from './peerLink'
 
 export type SkippoLobbySeat = {
   id: string
@@ -34,34 +35,6 @@ function roomCode(): string {
   let s = ''
   for (let i = 0; i < 5; i++) s += alphabet[Math.floor(Math.random() * alphabet.length)]
   return s
-}
-
-function waitOpen(peer: Peer): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Peer open timed out')), 12000)
-    peer.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    peer.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
-}
-
-function waitConn(conn: DataConnection): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Connect timed out')), 12000)
-    conn.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    conn.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
 }
 
 /** Build 2–4 player roster from table occupants (empty seats → bots). Free-for-all. */
@@ -131,17 +104,7 @@ export type SkippoHostOpts = {
 
 export async function createSkippoPeerHost(playerName: string, opts?: SkippoHostOpts): Promise<SkippoPeerSession> {
   const code = (opts?.roomCode || roomCode()).toUpperCase()
-  const peer = new Peer(`skippo-${code}-host`)
-  try {
-    await waitOpen(peer)
-  } catch (e) {
-    try {
-      peer.destroy()
-    } catch {
-      /* ignore */
-    }
-    throw e
-  }
+  const peer = await openPeer(`skippo-${code}-host`)
   return buildSkippoSession(peer, code, true, playerName, undefined, opts)
 }
 
@@ -150,11 +113,9 @@ export async function joinSkippoPeerRoom(
   playerName: string,
   opts?: { avatarUid?: string; seat?: number },
 ): Promise<SkippoPeerSession> {
-  const peer = new Peer()
+  const peer = await openPeer()
   try {
-    await waitOpen(peer)
-    const conn = peer.connect(`skippo-${code.toUpperCase()}-host`, { reliable: true })
-    await waitConn(conn)
+    const conn = await linkToHost(peer, `skippo-${code.toUpperCase()}-host`)
     return buildSkippoSession(peer, code.toUpperCase(), false, playerName, conn, opts)
   } catch (e) {
     try {

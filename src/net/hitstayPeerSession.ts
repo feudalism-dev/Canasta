@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs'
+import type { DataConnection, Peer } from 'peerjs'
 import {
   advanceTimedPhase,
   applyBet,
@@ -24,6 +24,7 @@ import { projectForViewer } from '../core/hitstay/sanitizer'
 import { TABLE_SEATS, type ClientRoomState } from '../core/hitstay/types'
 import type { Occupant } from '../core/tableSeating'
 import { botPacer, HITSTAY_TICK_MS, type HitStayMove } from '../ui/hitstayLocalSession'
+import { dropPeer, linkToHost, openPeer } from './peerLink'
 
 export type HitStayLobbySeat = {
   id: string
@@ -69,51 +70,9 @@ type HostOpts = {
   botCount?: number
 }
 
-function waitOpen(peer: Peer): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Peer open timed out')), 12000)
-    peer.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    peer.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
-}
-
-function waitConn(conn: DataConnection): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error('Connect timed out')), 12000)
-    conn.on('open', () => {
-      window.clearTimeout(t)
-      resolve()
-    })
-    conn.on('error', (err) => {
-      window.clearTimeout(t)
-      reject(err)
-    })
-  })
-}
-
-function dropPeer(peer: Peer) {
-  try {
-    peer.destroy()
-  } catch {
-    /* ignore */
-  }
-}
-
 export async function createHitStayPeerHost(playerName: string, opts: HostOpts): Promise<HitStayPeerSession> {
   const code = opts.roomCode.toUpperCase()
-  const peer = new Peer(`hitstay-${code}-host`)
-  try {
-    await waitOpen(peer)
-  } catch (e) {
-    dropPeer(peer)
-    throw e
-  }
+  const peer = await openPeer(`hitstay-${code}-host`)
   return buildSession(peer, code, true, playerName, undefined, opts)
 }
 
@@ -123,11 +82,9 @@ export async function joinHitStayPeerRoom(
   opts: { avatarUid?: string; seat?: number },
 ): Promise<HitStayPeerSession> {
   const code = roomCode.toUpperCase()
-  const peer = new Peer()
+  const peer = await openPeer()
   try {
-    await waitOpen(peer)
-    const conn = peer.connect(`hitstay-${code}-host`, { reliable: true })
-    await waitConn(conn)
+    const conn = await linkToHost(peer, `hitstay-${code}-host`)
     return buildSession(peer, code, false, playerName, conn, { roomCode: code, ...opts })
   } catch (e) {
     dropPeer(peer)
