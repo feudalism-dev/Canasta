@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type Peer from 'peerjs'
-import type { DataConnection } from 'peerjs'
+import type { Peer } from './peerLink'
+import type { DataConnection } from './peerLink'
 import { DEFAULT_GREEDY } from '../core/greedy/engine'
 import { buildGreedySession, startGreedySolo } from './greedySession'
 

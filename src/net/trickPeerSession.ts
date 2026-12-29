@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import { pumpTrickBots } from '../ai/trickBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applyTrickMove } from '../core/trick/rules'

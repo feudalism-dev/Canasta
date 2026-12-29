@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import { pumpPhaseItBots } from '../ai/phaseitBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applyPhaseItMove } from '../core/phaseit/rules'

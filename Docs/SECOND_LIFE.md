@@ -11,14 +11,14 @@
 | **Bots LSL** | Linked prims `bot1`–`bot4`: show computer seats, hide the rest |
 | **HUD LSL** | Experience **temp-attach** → set MOAP URL (Pages) |
 | **MOAP (React)** | Seated HUD always claims the table; public URL is solo-only |
-| **PeerJS** | Browser↔browser match traffic (not via the table) |
+| **Relay** | Match traffic between players (not via the table); direct PeerJS is the backup |
 
 ```
 Sit → AVsitter 90070
 Table → llRezObject("Canasta HUD") + CN_READY handshake on rez channel
 HUD → Experience → llAttachToAvatarTemp → MoAP https://…/Canasta/?tableId&seat&uid&sl_cap&…
 JS → Http JSONP → Table (lock / events) → Display
-Browsers → PeerJS for multiplayer moves
+Browsers → relay on myslife.net for multiplayer moves
 ```
 
 **Inventory**

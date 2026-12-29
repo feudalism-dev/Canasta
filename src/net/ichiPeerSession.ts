@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import { pumpIchiBots } from '../ai/ichiBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applyIchiMove } from '../core/ichi/rules'

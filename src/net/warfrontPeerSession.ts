@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import {
   WARFRONT_BOT_MS,
   fillWarfrontBots,

@@ -1,6 +1,6 @@
 # Multiplayer
 
-Canasta multiplayer is **table-only** in Second Life. The public web client is solo vs computer. Match traffic uses **PeerJS** (free public broker). No paid server.
+Canasta multiplayer is **table-only** in Second Life. The public web client is solo vs computer. Match traffic goes through our own **relay** on the NAS (`relay/`, served at `wss://myslife.net/parlor/relay`). If the relay is down, guests fall back to a direct **PeerJS** connection. The host’s HUD still runs the rules.
 
 **Always four hands, teams from seating.** Opposite chairs are partners (Players **1+3** vs **2+4**). Adjacent chairs are opponents. Empty chairs are computers — the host HUD plays them. 2, 3, or 4 humans can play; sit where you want the teams to be **before** Join or Start.
 
@@ -28,4 +28,4 @@ Host is authoritative (applies moves, including computer turns, and broadcasts s
 
 Going out in Hand and Foot with a human partner pauses for **May I go out?** consent on the partner HUD. A computer partner auto-allows.
 
-If the public broker is flaky, run your own PeerServer later and point PeerJS at it.
+Relay health check: `https://myslife.net/parlor/health`. To test locally, run `node relay/server.mjs` with `ALLOWED_ORIGINS=http://localhost:5173`; the dev site uses `ws://localhost:3020` by itself.

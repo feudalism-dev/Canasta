@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import { fillRowShamBoBots } from '../ai/rowshamboBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applyRowShamBoMove, sanitizeRowShamBoForWire } from '../core/rowshambo/rules'

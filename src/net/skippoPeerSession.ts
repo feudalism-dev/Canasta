@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import { pumpSkippoBots } from '../ai/skippoBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applySkippoMove } from '../core/skippo/rules'

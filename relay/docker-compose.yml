@@ -1,0 +1,10 @@
+services:
+  relay:
+    build: .
+    container_name: parlor-relay
+    restart: unless-stopped
+    ports:
+      - "3020:3020"
+    environment:
+      ALLOWED_ORIGINS: https://feudalism-dev.github.io
+    mem_limit: 256m

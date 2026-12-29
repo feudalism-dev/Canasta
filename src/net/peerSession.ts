@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import { pumpComputers } from '../ai/computerTurns'
 import type { AiDifficulty } from '../ai/heuristic'
 import { cloneState, createMatch } from '../core/state'
@@ -442,12 +442,9 @@ function buildSession(
       }
       if (conns.size > 0) return
       try {
-        const c = peer.connect(`canasta-${code}-host`, { reliable: true })
+        const c = peer.connect(`canasta-${code}-host`)
         c.on('open', () => {
           attach(c)
-        })
-        c.on('error', () => {
-          /* retry below */
         })
       } catch {
         /* retry */

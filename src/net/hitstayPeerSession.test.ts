@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type Peer from 'peerjs'
-import type { DataConnection } from 'peerjs'
+import type { Peer } from './peerLink'
+import type { DataConnection } from './peerLink'
 import { hitStayMpRoster } from '../core/hitstay/roster'
 import { buildSession } from './hitstayPeerSession'
 

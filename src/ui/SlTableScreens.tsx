@@ -187,9 +187,9 @@ type Props = {
   onJoinedMp: (roomCode: string, tableStatus: TableStatus) => void | Promise<void>
   onHostStartMp: (tableStatus?: TableStatus) => void | Promise<void>
   onLeaveLobby?: () => void | Promise<void>
-  /** Drop local PeerJS before parking HUD for browser match. */
+  /** Drop the local match connection before parking HUD for browser match. */
   onDetachPeer?: () => void
-  /** True when this client already has match state from PeerJS. */
+  /** True when this client already has match state from the host. */
   peerHasState?: boolean
   onRejoinPeer?: (roomCode: string) => void | Promise<void>
   peerRoomCode?: string
@@ -406,7 +406,7 @@ export function SlTableScreens({
     }
   }, [boot.slCap, boot.uid, boot.seat])
 
-  // Seated browser: claim minted token then attach PeerJS as guest.
+  // Seated browser: claim minted token then connect to the host as guest.
   useEffect(() => {
     if (!seatedBrowser || !entered || !boot.slCap || !boot.token || !boot.room) return
     if (browserClaimLock.current) return

@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import {
   BATTLEFLEET_BOT_SHOT_MS,
   battleFleetBotShouldAct,

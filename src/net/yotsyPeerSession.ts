@@ -1,4 +1,4 @@
-import type { DataConnection, Peer } from 'peerjs'
+import type { DataConnection, Peer } from './peerLink'
 import { pumpYotsyBots } from '../ai/yotsyBot'
 import { COMPUTER_NAMES } from '../core/tableSeating'
 import { applyYotsyMove } from '../core/yotsy/rules'
