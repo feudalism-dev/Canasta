@@ -24,6 +24,19 @@ export type GreedyController = {
 
 const BUST_MS = 2400
 
+/** Bot pacing: slow enough for everyone to read the roll, the pick and how the last player scored. */
+function botDelay(s: GreedyState, move: GreedyMove): number {
+  if (s.phase === 'bust') return BUST_MS
+  if (s.phase === 'ready') {
+    const last = s.turns[s.turns.length - 1]
+    return last?.result === 'bank' ? Math.min(5000, 2600 + last.steps.length * 400) : 1300
+  }
+  if (move.t !== 'pick' && move.t !== 'wild') return 1600
+  if (s.dice.some((d) => d.picked)) return 450
+  const six = s.dice.every((d) => !d.kept)
+  return six && s.steps.length > 0 ? 2000 : 900
+}
+
 /** Drives bots and clears busts on the authoritative side. */
 function runner(get: () => GreedyState | null, set: (s: GreedyState) => void) {
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -38,7 +51,7 @@ function runner(get: () => GreedyState | null, set: (s: GreedyState) => void) {
     const bot = s.players[s.current]!.isBot
     if (!bot && s.phase !== 'bust') return
     const move = greedyBotMove(s)
-    const wait = s.phase === 'bust' ? BUST_MS : move.t === 'pick' || move.t === 'wild' ? 450 : 1300
+    const wait = botDelay(s, move)
     timer = setTimeout(() => {
       timer = null
       const cur = get()

@@ -259,6 +259,130 @@
   padding-top: 0.8em;
 }
 
+.gr-dice.is-hidden {
+  visibility: hidden;
+}
+
+/* How the points were made */
+.gr-tray:has(.gr-recap) {
+  display: grid;
+}
+
+.gr-tray:has(.gr-recap) > * {
+  grid-area: 1 / 1;
+}
+
+.gr-recap {
+  z-index: 1;
+  align-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 0.7em;
+  min-width: 0;
+}
+
+.gr-recap p {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.35em;
+  font-size: 1.35em;
+  font-weight: 700;
+}
+
+.gr-recap strong {
+  margin-left: 0.2em;
+  font-size: 1.6em;
+  line-height: 1;
+  color: #8fe0b0;
+}
+
+.gr-recap.is-bust strong,
+.gr-recap.is-zilch strong {
+  color: #ff9d8e;
+}
+
+.gr-recap > small {
+  font-size: 1em;
+  font-weight: 700;
+  color: var(--gr-gold-2);
+}
+
+.gr-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45em;
+}
+
+.gr-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.35em 0.7em 0.35em 0.4em;
+  border-radius: 9px;
+  background: rgba(18, 6, 8, 0.6);
+  border: 1px solid rgba(248, 239, 230, 0.18);
+}
+
+.gr-steps li.is-now {
+  border-color: var(--gr-gold);
+  background: rgba(236, 185, 76, 0.16);
+}
+
+.gr-steps b {
+  color: var(--gr-gold-2);
+}
+
+.gr-minis {
+  display: inline-flex;
+  gap: 0.2em;
+}
+
+.gr-mini {
+  box-sizing: border-box;
+  flex: none;
+  width: 1.75em;
+  height: 1.75em;
+  padding: 0.2em;
+  border-radius: 0.35em;
+  background: #f7eeda;
+  color: #1d1712;
+}
+
+.gr-mini.is-crazy {
+  background: #c6a2ff;
+}
+
+.gr-mini.is-wild {
+  background: #9bdcf5;
+}
+
+.gr-turn {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.35em;
+  min-height: 4.1em;
+}
+
+.gr-turn > small {
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--gr-dim);
+}
+
+.gr-turn.is-lost b {
+  color: #ff9d8e;
+  text-decoration: line-through;
+}
+
 .gr-slot {
   display: grid;
   justify-items: center;
@@ -606,7 +730,9 @@ button.gr-die.is-picked:hover {
 .gr-history {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(236, 185, 76, 0.45) transparent;
   padding: 0.8em 1em;
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.25);
@@ -628,12 +754,58 @@ button.gr-die.is-picked:hover {
 }
 
 .gr-log li {
-  opacity: 0.75;
+  display: grid;
+  gap: 0.3em;
+  padding-bottom: 0.45em;
+  border-bottom: 1px solid rgba(248, 239, 230, 0.12);
 }
 
 .gr-log li:first-child {
-  opacity: 1;
   color: var(--gr-ink);
+}
+
+.gr-log li > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6em;
+}
+
+.gr-log li > div:first-child span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gr-log b {
+  flex: none;
+}
+
+.gr-log .is-bank b {
+  color: #8fe0b0;
+}
+
+.gr-log .is-bust b,
+.gr-log .is-zilch b {
+  color: #ff9d8e;
+}
+
+.gr-log-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 0.8em;
+}
+
+.gr-log-steps > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.gr-log .gr-mini {
+  width: 1.3em;
+  height: 1.3em;
+  padding: 0.14em;
 }
 
 .gr-result {
@@ -1011,6 +1183,9 @@ button.gr-die.is-crazy.is-picked:hover {
   .gr-callout {
     animation: gr-pop 240ms ease-out;
   }
+  .gr-recap {
+    animation: gr-recap 240ms ease-out;
+  }
   .gr-bar i {
     transition: width 400ms ease-out;
   }
@@ -1018,6 +1193,11 @@ button.gr-die.is-crazy.is-picked:hover {
 
 @keyframes gr-land {
   from { transform: translateY(-0.8em) rotate(-10deg) scale(0.9); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes gr-recap {
+  from { transform: scale(0.92); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
 

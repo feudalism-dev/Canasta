@@ -5,6 +5,7 @@ import {
   bestPick,
   crazyScore,
   createGreedy,
+  describeSet,
   pickedPoints,
   DEFAULT_GREEDY,
   greedyBotMove,
@@ -169,6 +170,66 @@ describe('greedy turns', () => {
       const r = applyGreedyMove(s, greedyBotMove(s), rng)
       if (!r.ok) throw new Error(r.error)
       s = r.state
+    }
+    expect(s.phase).toBe('over')
+  })
+
+  it('records how each turn scored, including before hot dice', () => {
+    let s = step(createGreedy(roster), { t: 'roll' }, [1, 1, 1, 5, 5, 5])
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'roll' }, [1, 1, 3, 4, 6, 6])
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'bank' })
+    const turn = s.turns.at(-1)!
+    expect(turn).toMatchObject({ playerId: 'a', result: 'bank', points: 1700 })
+    expect(turn.steps.map((x) => [x.label, x.points])).toEqual([
+      ['Three 1s + Three 5s', 1500],
+      ['Two 1s', 200],
+    ])
+    expect(s.steps).toEqual([])
+    s = step(s, { t: 'roll' }, [1, 2, 3, 4, 6, 6])
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'roll' }, [2, 3, 4, 6, 6])
+    expect(s.turns.at(-1)).toMatchObject({ playerId: 'b', result: 'bust', points: 100 })
+  })
+
+  it('credits points carried over in a takeover', () => {
+    let s = createGreedy(roster, { amish: true, barrier: false })
+    s = step(s, { t: 'roll' }, [2, 2, 2, 3, 4, 6])
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'bank' })
+    s = step(s, { t: 'takeover' }, [5, 3, 4])
+    s = step(s, { t: 'best' })
+    s = step(s, { t: 'bank' })
+    expect(s.turns.at(-1)!.steps.map((x) => [x.label, x.points])).toEqual([
+      ['Taken over from Ann', 200],
+      ['One 5', 50],
+    ])
+  })
+
+  it('names scoring sets', () => {
+    const cfg = { ...DEFAULT_GREEDY, fullHouse: true, shortStraight: true }
+    const name = (values: number[]) =>
+      describeSet(values.map((value, id) => ({ id, value, kept: false, picked: true })), cfg)
+    expect(name([1, 2, 3, 4, 5, 6])).toBe('Straight 1–6')
+    expect(name([2, 2, 5, 5, 6, 6])).toBe('Three pairs')
+    expect(name([2, 2, 2, 2, 4, 4])).toBe('Full house')
+    expect(name([1, 1, 1, 1, 5, 5])).toBe('Four 1s + Two 5s')
+    expect(name([1, 2, 3, 4, 5, 5])).toBe('Short straight + One 5')
+  })
+
+  it('bot turns always add up to the points banked', () => {
+    const rng = mulberry32(23)
+    let s = createGreedy(
+      roster.map((r) => ({ ...r, isBot: true })),
+      { crazy: true, amish: true, zilch: true, wild: true, fullHouse: true, shortStraight: true },
+    )
+    for (let i = 0; i < 20000 && s.phase !== 'over'; i++) {
+      const r = applyGreedyMove(s, greedyBotMove(s), rng)
+      if (!r.ok) throw new Error(r.error)
+      s = r.state
+      const t = s.turns.at(-1)
+      if (t) expect(t.steps.reduce((n, x) => n + x.points, 0)).toBe(t.points)
     }
     expect(s.phase).toBe('over')
   })

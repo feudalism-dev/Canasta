@@ -11,10 +11,13 @@ import {
   openWild,
   pendingScore,
   pickedPoints,
+  pickedStep,
   scoreDice,
   speedRounds,
   type GreedyDie,
   type GreedyState,
+  type GreedyStep,
+  type GreedyTurn,
 } from '../core/greedy/engine'
 import type { GreedyController } from '../net/greedySession'
 import '../styles/greedy.css'
@@ -38,6 +41,41 @@ function Pips({ value }: { value: number }) {
       ))}
     </span>
   )
+}
+
+function MiniDice({ step }: { step: GreedyStep }) {
+  return (
+    <span className="gr-minis" role="img" aria-label={`Dice ${step.dice.map((d) => d.value).join(', ')}`}>
+      {step.dice.map((d, i) => (
+        <span key={i} className={`gr-mini${d.crazy ? ' is-crazy' : d.wild ? ' is-wild' : ''}`}>
+          <Pips value={d.value} />
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** One entry per roll: the dice kept, what they are, and their points. */
+function Steps({ steps, pick }: { steps: GreedyStep[]; pick?: GreedyStep | null }) {
+  const all = pick ? [...steps, pick] : steps
+  return (
+    <ol className="gr-steps">
+      {all.map((step, i) => (
+        <li key={i} className={pick && i === steps.length ? 'is-now' : ''}>
+          <MiniDice step={step} />
+          <span>{step.label}</span>
+          <b>+{fmt(step.points)}</b>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function turnResult(t: GreedyTurn) {
+  if (t.result === 'bank') return `+${fmt(t.points)}`
+  if (t.result === 'pass') return 'Passed'
+  const name = t.result === 'zilch' ? 'Zilch' : 'Bust'
+  return t.points ? `${name} · lost ${fmt(t.points)}` : name
 }
 
 function eventCopy(s: GreedyState, me: string) {
@@ -97,7 +135,16 @@ export function GreedyBoard({ ctrl, onExit }: { ctrl: GreedyController; onExit: 
   }, [seq])
   const e = s.event
   const midTurn = e?.kind === 'hot' || e?.kind === 'takeover'
-  const fresh = e != null && faded !== seq && (midTurn ? actor.id === e.playerId && picked.length === 0 && !wild : ready)
+  // A finished turn stays in the tray until the next roll. A takeover offer needs the tray, so it moves below.
+  const turns = s.turns ?? []
+  const steps = s.steps ?? []
+  const last = turns[turns.length - 1]
+  const recap = ready && !offer ? last : undefined
+  const pickStep = picking && !wild ? pickedStep(s) : null
+  const fresh =
+    e != null &&
+    faded !== seq &&
+    (midTurn ? actor.id === e.playerId && picked.length === 0 && !wild : ready && !recap)
   const ev = !over && (s.phase === 'bust' || fresh) ? eventCopy(s, ctrl.localId) : null
 
   const scoringIds = picking && !wild ? new Set(bestPick(live, cfg, s.sets).ids) : new Set<number>()
@@ -251,7 +298,24 @@ export function GreedyBoard({ ctrl, onExit }: { ctrl: GreedyController; onExit: 
           ) : (
             <>
               <div className={`gr-tray${mine ? ' is-live' : ''}${s.phase === 'bust' ? ' is-bust' : ''}`}>
-                <div className="gr-dice">
+                {recap ? (
+                  <div key={`recap-${recap.seq}`} className={`gr-recap is-${recap.result}`} role="status">
+                    <p>
+                      <span>{nameOf(recap.playerId)}</span>{' '}
+                      {recap.result === 'bank' ? 'banked' : recap.result === 'pass' ? 'passed' : 'busted'}
+                      {recap.points ? (
+                        <strong>
+                          {recap.result === 'bank' ? '+' : '−'}
+                          {fmt(recap.points)}
+                        </strong>
+                      ) : null}
+                    </p>
+                    {recap.steps.length ? <Steps steps={recap.steps} /> : null}
+                    {recap.result === 'zilch' ? <small>Three busts in a row. Score reset to 0.</small> : null}
+                    {s.finalBy === recap.playerId ? <small>Final round! Everyone else gets one last turn.</small> : null}
+                  </div>
+                ) : null}
+                <div className={`gr-dice${recap ? ' is-hidden' : ''}`} aria-hidden={recap ? true : undefined}>
                   {shownDice.map((d) => {
                     const blank = ready && !offer
                     const crazy = !blank && isCrazy(d, cfg)
@@ -327,6 +391,20 @@ export function GreedyBoard({ ctrl, onExit }: { ctrl: GreedyController; onExit: 
                     <strong>{ev.title}</strong>
                     <small>{ev.note}</small>
                   </div>
+                ) : null}
+              </div>
+
+              <div className={`gr-turn${s.phase === 'bust' ? ' is-lost' : ''}`}>
+                {offer && last?.steps.length ? (
+                  <>
+                    <small>How {nameOf(offer.from)} got {fmt(offer.points)}</small>
+                    <Steps steps={last.steps} />
+                  </>
+                ) : steps.length || pickStep ? (
+                  <>
+                    <small>{s.phase === 'bust' ? 'Lost this turn' : 'Kept this turn'}</small>
+                    <Steps steps={steps} pick={pickStep} />
+                  </>
                 ) : null}
               </div>
 
@@ -468,8 +546,24 @@ export function GreedyBoard({ ctrl, onExit }: { ctrl: GreedyController; onExit: 
           <section className="gr-history" aria-label="Recent turns">
             <h3>Recent turns</h3>
             <ol className="gr-log">
-              {[...s.log].reverse().slice(0, 6).map((l, i) => (
-                <li key={`${i}:${l}`}>{l}</li>
+              {turns.length === 0 ? <li>{s.log[0]}</li> : null}
+              {[...turns].reverse().map((t) => (
+                <li key={t.seq} className={`is-${t.result}`}>
+                  <div>
+                    <span>{nameOf(t.playerId)}</span>
+                    <b>{turnResult(t)}</b>
+                  </div>
+                  {t.steps.length ? (
+                    <div className="gr-log-steps">
+                      {t.steps.map((step, i) => (
+                        <span key={i} title={step.label}>
+                          <MiniDice step={step} />
+                          +{fmt(step.points)}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </li>
               ))}
             </ol>
           </section>

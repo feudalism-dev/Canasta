@@ -108,6 +108,25 @@ export type GreedyEvent = {
   points: number
 }
 
+export type GreedyFace = { value: number; crazy: boolean; wild: boolean }
+
+/** The dice kept from one roll and what they were worth. */
+export type GreedyStep = {
+  dice: GreedyFace[]
+  points: number
+  label: string
+}
+
+/** A finished turn, kept so everyone can see where the points came from. */
+export type GreedyTurn = {
+  seq: number
+  playerId: string
+  result: 'bank' | 'bust' | 'zilch' | 'pass'
+  /** Points banked, or points lost on a bust. */
+  points: number
+  steps: GreedyStep[]
+}
+
 export type GreedyOffer = {
   from: string
   points: number
@@ -134,6 +153,10 @@ export type GreedyState = {
   winners: string[]
   event: GreedyEvent | null
   log: string[]
+  /** Dice kept on each roll of the current turn. */
+  steps: GreedyStep[]
+  /** Recent finished turns, oldest first. */
+  turns: GreedyTurn[]
 }
 
 export type GreedyMove =
@@ -219,6 +242,56 @@ export function scoreSet(dice: GreedyDie[], config: GreedyConfig, sets: number[]
   )
   if (base == null) return null
   return crazyScore(base, dice.filter((d) => isCrazy(d, config)).length)
+}
+
+const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six']
+
+function describePlain(values: number[]): string[] {
+  const c = tally(values)
+  return [1, 2, 3, 4, 5, 6]
+    .filter((f) => c[f]! > 0)
+    .sort((a, b) => c[b]! - c[a]!)
+    .map((f) => `${COUNT[c[f]!]} ${f}${c[f]! > 1 ? 's' : ''}`)
+}
+
+/** Plain-language name for a scoring set, such as "Three 4s + One 5". */
+export function describeSet(dice: GreedyDie[], config: GreedyConfig, sets: number[] = []): string {
+  const values = dice.map((d) => d.value)
+  const known = config.zilch ? sets : []
+  const best = scoreDice(values, config, known)
+  let parts = describePlain(values)
+  if (best != null && plainScore(values, known) !== best) {
+    const c = tally(values)
+    if (values.length === 6 && [1, 2, 3, 4, 5, 6].every((f) => c[f] === 1)) parts = ['Straight 1–6']
+    else if (c.filter((n) => n === 2).length === 3) parts = ['Three pairs']
+    else if (config.fullHouse && c.includes(4) && c.includes(2)) parts = ['Full house']
+    else {
+      const rest = [...values]
+      const start = [2, 3, 4, 5, 6].every((f) => c[f]! >= 1) ? 2 : 1
+      for (let f = start; f < start + 5; f++) rest.splice(rest.indexOf(f), 1)
+      parts = ['Short straight', ...describePlain(rest)]
+    }
+  }
+  const crazy = dice.filter((d) => isCrazy(d, config)).length
+  return parts.join(' + ') + (crazy ? ` · ${crazy} crazy` : '')
+}
+
+const byValue = (a: { value: number }, b: { value: number }) => a.value - b.value
+
+function toFaces(dice: GreedyDie[], config: GreedyConfig): GreedyFace[] {
+  return dice.map((d) => ({ value: d.value, crazy: isCrazy(d, config), wild: d.wild === 'set' })).sort(byValue)
+}
+
+/** The current pick as a step, or null while it does not score. */
+export function pickedStep(state: GreedyState): GreedyStep | null {
+  const points = pickedPoints(state)
+  if (points == null) return null
+  const picked = state.dice.filter((d) => d.picked)
+  return {
+    dice: toFaces(picked, state.config),
+    points,
+    label: describeSet(picked, state.config, state.sets),
+  }
 }
 
 /** Highest-scoring valid subset of the given dice. */
@@ -318,6 +391,8 @@ export function createGreedy(
     winners: [],
     event: null,
     log: [`${goal} First up: ${players[0]!.name}.`],
+    steps: [],
+    turns: [],
   }
 }
 
@@ -327,6 +402,11 @@ function note(s: GreedyState, line: string) {
 
 function emit(s: GreedyState, kind: GreedyEvent['kind'], points: number) {
   s.event = { seq: (s.event?.seq ?? 0) + 1, playerId: s.players[s.current]!.id, kind, points }
+}
+
+function record(s: GreedyState, result: GreedyTurn['result'], points: number) {
+  const turn = { seq: s.event?.seq ?? 0, playerId: s.players[s.current]!.id, result, points, steps: s.steps }
+  s.turns = [...s.turns.slice(-7), turn]
 }
 
 function finish(s: GreedyState) {
@@ -354,6 +434,7 @@ function nextTurn(s: GreedyState, offer: GreedyOffer | null = null) {
   s.dice = freshDice()
   s.turnScore = 0
   s.sets = []
+  s.steps = []
   s.offer = offer
 }
 
@@ -384,6 +465,8 @@ function rollLive(s: GreedyState, rng: Rng) {
   s.phase = 'bust'
   emit(s, 'bust', s.turnScore)
   note(s, `${me.name} busted${s.turnScore ? ` and lost ${s.turnScore.toLocaleString()}` : ''}.`)
+  const zilched = s.config.zilch && me.busts + 1 >= GREEDY_ZILCH_LIMIT
+  record(s, zilched ? 'zilch' : 'bust', s.turnScore)
   if (!s.config.zilch) return
   me.busts += 1
   if (me.busts >= GREEDY_ZILCH_LIMIT) {
@@ -445,6 +528,7 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
     if (s.phase !== 'ready') return { ok: false, error: 'You can only pass before rolling.' }
     emit(s, 'pass', 0)
     note(s, `${me.name} passed.`)
+    record(s, 'pass', 0)
     nextTurn(s)
     return { ok: true, state: s }
   }
@@ -456,6 +540,14 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
     s.turnScore = offer.points
     s.sets = offer.sets
     s.offer = null
+    const from = s.players.find((p) => p.id === offer.from)?.name ?? 'the last player'
+    s.steps = [
+      {
+        dice: toFaces(offer.dice.filter((d) => d.kept), s.config),
+        points: offer.points,
+        label: `Taken over from ${from}`,
+      },
+    ]
     emit(s, 'takeover', offer.points)
     note(s, `${me.name} took over ${offer.points.toLocaleString()} points.`)
     rollLive(s, rng)
@@ -470,6 +562,7 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
       const pts = pickedPoints(s)
       if (pts == null) return { ok: false, error: 'Pick at least one scoring die before rolling again.' }
       s.turnScore += pts
+      s.steps.push(pickedStep(s)!)
       lockPicked(s)
       if (s.dice.every((d) => d.kept)) {
         s.dice = freshDice()
@@ -486,10 +579,12 @@ export function applyGreedyMove(state: GreedyState, move: GreedyMove, rng: Rng =
     const block = bankBlock(s)
     if (block) return { ok: false, error: block }
     const total = pendingScore(s)
+    s.steps.push(pickedStep(s)!)
     me.score += total
     me.onBoard = true
     me.busts = 0
     emit(s, 'bank', total)
+    record(s, 'bank', total)
     note(s, `${me.name} banked ${total.toLocaleString()} for ${me.score.toLocaleString()}.`)
     if (!s.config.speed && !s.finalBy && me.score >= s.config.target) {
       s.finalBy = me.id
