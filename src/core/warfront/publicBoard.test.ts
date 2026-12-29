@@ -45,6 +45,6 @@ describe('warfront compact board wire', () => {
       winnerTeamId: null,
       round: 0,
     })
-    expect(wire).toBe('W1~0~')
+    expect(wire).toBe('WF1~0~')
   })
 })

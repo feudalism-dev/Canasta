@@ -376,6 +376,7 @@ integer handleEvent(string pipe)
     if (kind == "TURN")
     {
         if (seat >= 0 && seat < MAX_SEATS) gTurnSeat = seat;
+        else gTurnSeat = -1;
         paintAll();
         return TRUE;
     }

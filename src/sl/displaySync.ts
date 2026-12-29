@@ -1,4 +1,5 @@
-import { encodePublicBoard, idlePublicBoard, publicBoardFromMatch } from '../core/publicBoard'
+import { withWinners } from '../core/table/winners'
+import { encodePublicBoard, publicBoardFromMatch } from '../core/publicBoard'
 import { cloneState } from '../core/state'
 import { eventsForMove } from '../core/displayEvents'
 import type { GameMove, MatchState } from '../core/types'
@@ -34,10 +35,11 @@ async function flushBoard(
       lastNamesPosted = ''
     }
   }
-  const compact =
+  const winners =
     state.phase === 'matchEnd'
-      ? encodePublicBoard(idlePublicBoard())
-      : encodePublicBoard(publicBoardFromMatch(state))
+      ? state.players.filter((p) => state.winnerTeam < 0 || p.team === state.winnerTeam).map((p) => p.seat)
+      : []
+  const compact = withWinners(encodePublicBoard(publicBoardFromMatch(state)), winners)
   if (state.phase === 'matchEnd') lastNamesPosted = ''
   if (compact === lastBoardPosted) return
   try {

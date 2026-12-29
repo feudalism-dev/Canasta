@@ -130,6 +130,7 @@ import { syncIchiDisplay, resetIchiDisplaySync } from './sl/ichiDisplaySync'
 import { syncSkippoDisplay, resetSkippoDisplaySync } from './sl/skippoDisplaySync'
 import { syncPhaseItDisplay, resetPhaseItDisplaySync } from './sl/phaseitDisplaySync'
 import { syncYotsyDisplay, resetYotsyDisplaySync } from './sl/yotsyDisplaySync'
+import { codeMasterTable, greedyTable, hitStayTable } from './sl/tableSync'
 import { syncRowShamBoDisplay, resetRowShamBoDisplaySync } from './sl/rowshamboDisplaySync'
 import {
   syncBattleFleetDisplay,
@@ -855,6 +856,27 @@ function AppInner() {
     if (!isEmitter) return
     syncYotsyDisplay(yotsyState, slBoot.slCap, slBoot.uid, slBoot.seat)
   }, [tick, yotsyLocal, yotsyPeer, slBoot, tableHud])
+
+  useEffect(() => {
+    const s = greedyLocal?.state ?? greedyPeer?.state
+    if (!s || !tableHud || !slBoot?.slCap || (!greedyLocal && !greedyPeer?.isHost)) return
+    greedyTable.sync(s, slBoot, greedyLocal?.localId)
+  }, [tick, greedyLocal, greedyPeer, slBoot, tableHud])
+  useEffect(() => () => greedyTable.reset(), [greedyLocal, greedyPeer])
+
+  useEffect(() => {
+    const s = hitstayLocal?.state ?? hitstayPeer?.state
+    if (!s || !tableHud || !slBoot?.slCap || (!hitstayLocal && !hitstayPeer?.isHost)) return
+    hitStayTable.sync(s, slBoot, hitstayLocal?.localUuid)
+  }, [tick, hitstayLocal, hitstayPeer, slBoot, tableHud])
+  useEffect(() => () => hitStayTable.reset(), [hitstayLocal, hitstayPeer])
+
+  useEffect(() => {
+    if (!codemasterLocal || !tableHud || !slBoot?.slCap) return
+    const s = codemasterLocal.state
+    codeMasterTable.sync(s, slBoot, s.players[codemasterLocal.localIndex]?.id)
+  }, [tick, codemasterLocal, slBoot, tableHud])
+  useEffect(() => () => codeMasterTable.reset(), [codemasterLocal])
 
   useEffect(() => {
     const rowshamboState = rowshamboLocal?.state ?? rowshamboPeer?.state

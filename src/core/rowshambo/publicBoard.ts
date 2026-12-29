@@ -189,7 +189,7 @@ export function rowShamBoPublicBoardFromState(state: RowShamBoState): RowShamBoP
   }
 
   return {
-    live: state.phase !== 'matchEnd',
+    live: true,
     variant: state.config.variant,
     playerCount: state.config.playerCount,
     handNumber: state.handNumber,

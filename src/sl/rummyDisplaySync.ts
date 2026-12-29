@@ -1,9 +1,9 @@
 import type { RummyState } from '../core/rummy/types'
 import {
   encodeRummyPublicBoard,
-  idleRummyPublicBoard,
   rummyPublicBoardFromState,
 } from '../core/rummy/publicBoard'
+import { winnerSeats, withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
 let lastTurn = -2
@@ -60,11 +60,7 @@ async function flush(state: RummyState, slCap: string, uid: string, seat: number
     }
   }
 
-  const board =
-    state.phase === 'matchEnd'
-      ? idleRummyPublicBoard()
-      : rummyPublicBoardFromState(state)
-  const compact = encodeRummyPublicBoard(board)
+  const compact = withWinners(encodeRummyPublicBoard(rummyPublicBoardFromState(state)), winnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)
@@ -82,7 +78,6 @@ async function flush(state: RummyState, slCap: string, uid: string, seat: number
       /* ignore */
     }
     lastTurn = -2
-    lastBoardPosted = ''
   }
 }
 

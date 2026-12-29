@@ -73,7 +73,7 @@ export function skippoPublicBoardFromState(state: SkippoState): SkippoPublicBoar
   const turnSeat =
     state.phase === 'roundEnd' || state.phase === 'matchEnd' || !cur ? -1 : cur.seat
   return {
-    live: state.phase !== 'matchEnd',
+    live: true,
     variant: state.config.variant,
     playerCount: state.config.playerCount,
     round: state.round,

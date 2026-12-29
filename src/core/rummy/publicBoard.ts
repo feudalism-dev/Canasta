@@ -149,7 +149,7 @@ export function rummyPublicBoardFromState(state: RummyState): RummyPublicBoard {
     state.log[state.log.length - 1] ||
     ''
   return {
-    live: state.phase !== 'matchEnd',
+    live: true,
     variant: state.config.variant,
     round: state.round,
     playTo: state.config.playTo,

@@ -1,9 +1,9 @@
 import type { PhaseItState } from '../core/phaseit/types'
 import {
   encodePhaseItPublicBoard,
-  idlePhaseItPublicBoard,
   phaseItPublicBoardFromState,
 } from '../core/phaseit/publicBoard'
+import { winnerSeats, withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
 let lastTurn = -2
@@ -59,9 +59,7 @@ async function flush(state: PhaseItState, slCap: string, uid: string, seat: numb
     }
   }
 
-  const board =
-    state.phase === 'matchEnd' ? idlePhaseItPublicBoard() : phaseItPublicBoardFromState(state)
-  const compact = encodePhaseItPublicBoard(board)
+  const compact = withWinners(encodePhaseItPublicBoard(phaseItPublicBoardFromState(state)), winnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)
@@ -78,7 +76,6 @@ async function flush(state: PhaseItState, slCap: string, uid: string, seat: numb
       /* ignore */
     }
     lastTurn = -2
-    lastBoardPosted = ''
   }
 }
 

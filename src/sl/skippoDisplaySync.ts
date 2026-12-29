@@ -1,9 +1,9 @@
 import type { SkippoState } from '../core/skippo/types'
 import {
   encodeSkippoPublicBoard,
-  idleSkippoPublicBoard,
   skippoPublicBoardFromState,
 } from '../core/skippo/publicBoard'
+import { winnerSeats, withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
 let lastTurn = -2
@@ -59,9 +59,7 @@ async function flush(state: SkippoState, slCap: string, uid: string, seat: numbe
     }
   }
 
-  const board =
-    state.phase === 'matchEnd' ? idleSkippoPublicBoard() : skippoPublicBoardFromState(state)
-  const compact = encodeSkippoPublicBoard(board)
+  const compact = withWinners(encodeSkippoPublicBoard(skippoPublicBoardFromState(state)), winnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)
@@ -78,7 +76,6 @@ async function flush(state: SkippoState, slCap: string, uid: string, seat: numbe
       /* ignore */
     }
     lastTurn = -2
-    lastBoardPosted = ''
   }
 }
 

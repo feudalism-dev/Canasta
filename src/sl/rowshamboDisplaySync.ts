@@ -1,9 +1,9 @@
 import type { RowShamBoState } from '../core/rowshambo/types'
 import {
   encodeRowShamBoPublicBoard,
-  idleRowShamBoPublicBoard,
   rowShamBoPublicBoardFromState,
 } from '../core/rowshambo/publicBoard'
+import { withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
 let lastTurn = -2
@@ -31,6 +31,13 @@ export function rowshamboScoresPipe(state: RowShamBoState): number[] {
     }
   }
   return out
+}
+
+/** Every tied leader counts as a winner. */
+export function rowShamBoWinnerSeats(state: RowShamBoState): number[] {
+  if (state.phase !== 'matchEnd') return []
+  const top = Math.max(...state.players.map((p) => p.matchScore))
+  return state.players.filter((p) => p.matchScore === top).map((p) => p.seat)
 }
 
 async function flush(state: RowShamBoState, slCap: string, uid: string, seat: number): Promise<void> {
@@ -65,11 +72,7 @@ async function flush(state: RowShamBoState, slCap: string, uid: string, seat: nu
     }
   }
 
-  const board =
-    state.phase === 'matchEnd'
-      ? idleRowShamBoPublicBoard()
-      : rowShamBoPublicBoardFromState(state)
-  const compact = encodeRowShamBoPublicBoard(board)
+  const compact = withWinners(encodeRowShamBoPublicBoard(rowShamBoPublicBoardFromState(state)), rowShamBoWinnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)
@@ -86,7 +89,6 @@ async function flush(state: RowShamBoState, slCap: string, uid: string, seat: nu
       /* ignore */
     }
     lastTurn = -2
-    lastBoardPosted = ''
   }
 }
 

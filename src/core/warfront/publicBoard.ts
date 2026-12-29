@@ -65,25 +65,25 @@ function parsePhase(ch: string): WarfrontPhase | 'idle' {
 }
 
 /**
- * Compact BOARD wire (no JSON). Prefix `W1~`.
- * W1~live~theater~align~pc~phase~turnSeat~msg~winSeat~winTeam~round^players^zones
+ * Compact BOARD wire (no JSON). Prefix `WF1~` (Row! Sham! Bo! owns `W1~`).
+ * WF1~live~theater~align~pc~phase~turnSeat~msg~winSeat~winTeam~round^players^zones
  * zone token: ownerSeat|f|stackN   (ownerSeat=- for none, f=1/0)
  */
 export function encodeWarfrontPublicBoard(board: WarfrontPublicBoard): string {
-  if (!board.live && board.phase === 'idle') return 'W1~0~'
+  if (!board.live && board.phase === 'idle') return 'WF1~0~'
   const turnSeat =
     board.players.find((p) => p.id === board.turnPlayerId)?.seat ?? -1
   const winSeat =
     board.players.find((p) => p.id === board.winnerId)?.seat ?? -1
   const head = [
-    'W1',
+    'WF1',
     board.phase === 'gameEnd' ? '0' : '1',
     board.theater === 'sea' ? 's' : 'l',
     board.align === 'teams' ? 't' : 'f',
     String(board.playerCount),
     phaseWire(board.phase),
     turnSeat < 0 ? '-' : String(turnSeat),
-    clip(board.lastMessage, 40),
+    clip(board.lastMessage, 72),
     winSeat < 0 ? '-' : String(winSeat),
     board.winnerTeamId ?? '-',
     String(board.round),
@@ -92,7 +92,7 @@ export function encodeWarfrontPublicBoard(board: WarfrontPublicBoard): string {
   const players = board.players
     .map((p) =>
       [
-        clip(p.name, 10),
+        clip(p.name, 16),
         String(p.seat),
         p.isComputer ? '1' : '0',
         p.teamId ?? '-',
@@ -114,12 +114,12 @@ export function encodeWarfrontPublicBoard(board: WarfrontPublicBoard): string {
 }
 
 export function isWarfrontBoardPayload(raw: string): boolean {
-  return raw.trim().startsWith('W1~')
+  return raw.trim().startsWith('WF1~')
 }
 
 export function decodeWarfrontPublicBoard(raw: string): WarfrontPublicBoard {
   const text = raw.trim()
-  if (!text.startsWith('W1~')) return idleWarfrontPublicBoard()
+  if (!text.startsWith('WF1~')) return idleWarfrontPublicBoard()
   const [headPart, playersPart = '', zonesPart = ''] = text.split('^')
   const head = headPart.split('~')
   if (head[1] === '0' && head.length < 5) return idleWarfrontPublicBoard()
@@ -135,7 +135,7 @@ export function decodeWarfrontPublicBoard(raw: string): WarfrontPublicBoard {
       const team = p[3] === 'A' || p[3] === 'B' ? p[3] : null
       return {
         id: `p${seat}`,
-        name: clip(p[0] || `P${seat + 1}`, 12),
+        name: clip(p[0] || `P${seat + 1}`, 16),
         seat,
         isComputer: p[2] === '1',
         teamId: team,
@@ -183,7 +183,7 @@ export function decodeWarfrontPublicBoard(raw: string): WarfrontPublicBoard {
     phase,
     turnPlayerId: turnSeat >= 0 ? `p${turnSeat}` : null,
     turnName: players.find((p) => p.seat === turnSeat)?.name ?? '',
-    lastMessage: clip(head[7] || '', 48),
+    lastMessage: clip(head[7] || '', 72),
     players,
     zones,
     layout,
@@ -217,7 +217,7 @@ export function warfrontPublicBoardFromState(
 ): WarfrontPublicBoard {
   const players: WarfrontPublicPlayer[] = state.players.map((p) => ({
     id: p.id,
-    name: clip(p.name, 12),
+    name: clip(p.name, 16),
     seat: p.seat,
     isComputer: p.isComputer,
     teamId: p.teamId,
@@ -244,8 +244,8 @@ export function warfrontPublicBoardFromState(
     playerCount: state.config.playerCount,
     phase: state.phase,
     turnPlayerId: state.turnPlayerId,
-    turnName: turn ? clip(turn.name, 12) : '',
-    lastMessage: clip(state.lastMessage ?? '', 48),
+    turnName: turn ? clip(turn.name, 16) : '',
+    lastMessage: clip(state.lastMessage ?? '', 72),
     players,
     zones,
     layout: state.layout.map((p) => ({ ...p })),

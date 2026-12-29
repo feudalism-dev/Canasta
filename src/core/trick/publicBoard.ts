@@ -9,6 +9,8 @@ export type TrickPublicPlayer = {
   score: number
   takenThisHand: number
   tricksTaken: number
+  /** Spades / Oh Hell bid, once made. */
+  bid: number | null
 }
 
 export type TrickPublicPlay = {
@@ -31,6 +33,7 @@ export type TrickPublicBoard = {
   trick: TrickPublicPlay[]
   lastMessage: string
   lastTrickNote: string
+  trump: Suit | null
 }
 
 function clipName(raw: string): string {
@@ -142,6 +145,7 @@ export function idleTrickPublicBoard(): TrickPublicBoard {
     trick: [],
     lastMessage: '',
     lastTrickNote: '',
+    trump: null,
   }
 }
 
@@ -155,7 +159,7 @@ export function trickPublicBoardFromState(state: TrickState): TrickPublicBoard {
     state.log[state.log.length - 1] ||
     ''
   return {
-    live: state.phase !== 'matchEnd',
+    live: true,
     variant: state.config.variant,
     playerCount: state.config.playerCount,
     round: state.round,
@@ -171,6 +175,7 @@ export function trickPublicBoardFromState(state: TrickState): TrickPublicBoard {
       score: p.score,
       takenThisHand: p.takenThisHand,
       tricksTaken: state.tricksTaken[i] ?? 0,
+      bid: state.playerBids[i] ?? null,
     })),
     trick: state.trick.map((t, i) => ({
       seat: t.seat,
@@ -178,6 +183,7 @@ export function trickPublicBoardFromState(state: TrickState): TrickPublicBoard {
     })),
     lastMessage: clipMsg(note),
     lastTrickNote: clipMsg(state.lastTrickNote || ''),
+    trump: state.trump,
   }
 }
 
@@ -199,11 +205,12 @@ export function encodeTrickPublicBoard(board: TrickPublicBoard): string {
     passCode(board.passDirection),
     clipMsg(board.lastMessage),
     clipMsg(board.lastTrickNote),
+    board.trump ?? '-',
   ].join('~')
   const players = board.players
     .map(
       (p) =>
-        `${clipName(p.name)}:${p.seat}:${p.handCount}:${p.score}:${p.takenThisHand}:${p.tricksTaken}`,
+        `${clipName(p.name)}:${p.seat}:${p.handCount}:${p.score}:${p.takenThisHand}:${p.tricksTaken}:${p.bid ?? '-'}`,
     )
     .join(',')
   const trick = board.trick.map((t) => `${t.seat}:${encodeCardFace(t.card)}`).join(',')
@@ -239,6 +246,7 @@ export function decodeTrickPublicBoard(raw: string): TrickPublicBoard {
         score: Number(parts[3]) || 0,
         takenThisHand: Number(parts[4]) || 0,
         tricksTaken: Number(parts[5]) || 0,
+        bid: parts[6] == null || parts[6] === '-' ? null : Number(parts[6]),
       }
     })
     .filter((p): p is TrickPublicPlayer => Boolean(p))
@@ -269,6 +277,7 @@ export function decodeTrickPublicBoard(raw: string): TrickPublicBoard {
     trick,
     lastMessage: clipMsg(head[10] || ''),
     lastTrickNote: clipMsg(head[11] || ''),
+    trump: 'HDSC'.includes(head[12] || '-') ? (head[12] as Suit) : null,
   }
 }
 

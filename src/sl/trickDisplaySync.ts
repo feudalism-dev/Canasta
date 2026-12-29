@@ -1,9 +1,9 @@
 import type { TrickState } from '../core/trick/types'
 import {
   encodeTrickPublicBoard,
-  idleTrickPublicBoard,
   trickPublicBoardFromState,
 } from '../core/trick/publicBoard'
+import { withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
 let lastTurn = -2
@@ -27,6 +27,14 @@ export function trickScoresPipe(state: TrickState): number[] {
     if (p.seat >= 0 && p.seat < 4) out[p.seat] = p.score
   }
   return out
+}
+
+/** Partners win together in the team games. */
+export function trickWinnerSeats(state: TrickState): number[] {
+  const win = state.players.findIndex((p) => p.id === state.winnerId)
+  if (state.phase !== 'matchEnd' || win < 0) return []
+  const teams = Boolean(state.config.partnership)
+  return state.players.filter((_, i) => i === win || (teams && i % 2 === win % 2)).map((p) => p.seat)
 }
 
 async function flush(state: TrickState, slCap: string, uid: string, seat: number): Promise<void> {
@@ -60,9 +68,7 @@ async function flush(state: TrickState, slCap: string, uid: string, seat: number
     }
   }
 
-  const board =
-    state.phase === 'matchEnd' ? idleTrickPublicBoard() : trickPublicBoardFromState(state)
-  const compact = encodeTrickPublicBoard(board)
+  const compact = withWinners(encodeTrickPublicBoard(trickPublicBoardFromState(state)), trickWinnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)
@@ -79,7 +85,6 @@ async function flush(state: TrickState, slCap: string, uid: string, seat: number
       /* ignore */
     }
     lastTurn = -2
-    lastBoardPosted = ''
   }
 }
 

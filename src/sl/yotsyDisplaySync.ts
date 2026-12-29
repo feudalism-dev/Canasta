@@ -2,9 +2,9 @@ import type { YotsyState } from '../core/yotsy/types'
 import { playerTotal } from '../core/yotsy/score'
 import {
   encodeYotsyPublicBoard,
-  idleYotsyPublicBoard,
   yotsyPublicBoardFromState,
 } from '../core/yotsy/publicBoard'
+import { winnerSeats, withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
 let lastTurn = -2
@@ -60,9 +60,7 @@ async function flush(state: YotsyState, slCap: string, uid: string, seat: number
     }
   }
 
-  const board =
-    state.phase === 'matchEnd' ? idleYotsyPublicBoard() : yotsyPublicBoardFromState(state)
-  const compact = encodeYotsyPublicBoard(board)
+  const compact = withWinners(encodeYotsyPublicBoard(yotsyPublicBoardFromState(state)), winnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)
@@ -79,7 +77,6 @@ async function flush(state: YotsyState, slCap: string, uid: string, seat: number
       /* ignore */
     }
     lastTurn = -2
-    lastBoardPosted = ''
   }
 }
 

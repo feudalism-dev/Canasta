@@ -77,7 +77,7 @@ export function ichiPublicBoardFromState(state: IchiState): IchiPublicBoard {
     state.phase === 'roundEnd' || state.phase === 'matchEnd' || !cur ? -1 : cur.seat
   const top = state.discard[state.discard.length - 1] ?? null
   return {
-    live: state.phase !== 'matchEnd',
+    live: true,
     variant: state.config.variant,
     playerCount: state.config.playerCount,
     round: state.round,

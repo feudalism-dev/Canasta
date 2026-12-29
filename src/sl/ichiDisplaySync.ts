@@ -1,9 +1,9 @@
 import type { IchiState } from '../core/ichi/types'
 import {
   encodeIchiPublicBoard,
-  idleIchiPublicBoard,
   ichiPublicBoardFromState,
 } from '../core/ichi/publicBoard'
+import { winnerSeats, withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
 let lastTurn = -2
@@ -59,9 +59,7 @@ async function flush(state: IchiState, slCap: string, uid: string, seat: number)
     }
   }
 
-  const board =
-    state.phase === 'matchEnd' ? idleIchiPublicBoard() : ichiPublicBoardFromState(state)
-  const compact = encodeIchiPublicBoard(board)
+  const compact = withWinners(encodeIchiPublicBoard(ichiPublicBoardFromState(state)), winnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)
@@ -78,7 +76,6 @@ async function flush(state: IchiState, slCap: string, uid: string, seat: number)
       /* ignore */
     }
     lastTurn = -2
-    lastBoardPosted = ''
   }
 }
 

@@ -79,7 +79,7 @@ export function yotsyPublicBoardFromState(state: YotsyState): YotsyPublicBoard {
   const turnSeat = state.phase === 'matchEnd' || !cur ? -1 : cur.seat
   const variant = normalizeYotsyVariant(state.config.variant)
   return {
-    live: state.phase !== 'matchEnd',
+    live: true,
     variant,
     playerCount: state.config.playerCount,
     round: state.round,
