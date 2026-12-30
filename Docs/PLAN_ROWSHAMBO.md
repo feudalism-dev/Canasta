@@ -9,7 +9,7 @@ Brand name **Row! Sham! Bo!** (directional Rock–Paper–Scissors with Dynamite
 - Tables: `RowShamBo_Table.lsl` + `RowShamBo_Http.lsl` → status `family:"rowshambo"`.
 - Table-top MoAP: `RowShamBo_Display.lsl` (`?family=rowshambo`).
 - Scores: `RowShamBo_Scores.lsl` shouts letter **`w`**.
-- Hub: free on hub tables; no Register box needed. `Parlor_Grant_Free.lsl` (one prim we run) covers tables already in the field, `FREE_FAMILIES` in `Parlor_Http.lsl` covers new builds.
+- Hub: free on hub tables, built in through `FREE_FAMILIES` in `Parlor_Http.lsl`; no Register box needed. One run of `Parlor_Grant_Free.lsl` covers older tables.
 
 ## Variants
 

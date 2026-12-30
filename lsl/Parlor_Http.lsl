@@ -19,8 +19,11 @@ integer ENT_IDLE_SEC = 3600;
 string LSD_FAM = "cn.fam";
 string LSD_ENT = "cn.ent";
 string XP_PREFIX = "cn.ent.";
-/** Games every hub table offers without registration (comma-separated family ids). */
+/** Built-in free games: every hub table offers these without registration. */
 string FREE_FAMILIES = "rowshambo";
+/** Shared "free for everyone" list, same key for all owners. Set by Parlor_Grant_Free. */
+string XP_FREE = "cn.free";
+string LSD_FREE = "cn.free";
 /** Status JSONP embeds board only when small enough to leave Mono heap room. */
 integer BOARD_IN_STATUS_MAX = 900;
 integer BOARD_STORE_MAX = 1600;
@@ -46,6 +49,9 @@ string gPendToken = "";
 string gEnt = "";
 integer gEntFetchedAt = 0;
 key gEntReq = NULL_KEY;
+/** TRUE while gEntReq is the shared free list; the owner's list is read next. */
+integer gReadingFree = FALSE;
+string gFree = "";
 
 integer tableChannel()
 {
@@ -102,10 +108,16 @@ string packedBody(string packed)
     return packed;
 }
 
+string freeFamilies()
+{
+    if (gFree == "") return FREE_FAMILIES;
+    return FREE_FAMILIES + "," + gFree;
+}
+
 integer familyOwned(string fam)
 {
     if (fam == "") return FALSE;
-    list parts = llParseString2List(FREE_FAMILIES + "," + gEnt, [","], []);
+    list parts = llParseString2List(freeFamilies() + "," + gEnt, [","], []);
     integer i;
     integer n = llGetListLength(parts);
     for (i = 0; i < n; i++)
@@ -163,8 +175,9 @@ requestEntitlements(integer force)
         gEntFetchedAt = now;
         return;
     }
-    // Always key by current owner (new owner after CHANGED_OWNER / reset).
-    gEntReq = llReadKeyValue(XP_PREFIX + (string)llGetOwner());
+    // Shared free list first, then this owner's list (see dataserver).
+    gReadingFree = TRUE;
+    gEntReq = llReadKeyValue(XP_FREE);
 }
 
 // Table status pipe → JSON. Pass-through if already JSON (`{…}`).
@@ -281,7 +294,7 @@ string withHub(string status)
     string ent = gEnt;
     if (ent == "") ent = llLinksetDataRead(LSD_ENT);
     // The web picker treats this as a set, so a repeat is harmless.
-    ent = FREE_FAMILIES + "," + ent;
+    ent = freeFamilies() + "," + ent;
     return llGetSubString(status, 0, n - 2)
         + ",\"hub\":true"
         + ",\"family\":\"" + jsonEscape(fam)
@@ -651,6 +664,7 @@ default
         clearPend();
         // Soft cache only — Experience read is authoritative for this owner.
         gEnt = llLinksetDataRead(LSD_ENT);
+        gFree = llLinksetDataRead(LSD_FREE);
         requestCap();
         requestEntitlements(TRUE);
         llSetTimerEvent(CAP_RETRY_SEC);
@@ -664,7 +678,12 @@ default
 
     changed(integer change)
     {
-        if (change & CHANGED_REGION_START) requestCap();
+        if (change & CHANGED_REGION_START)
+        {
+            // A reply lost in the restart must not block later reads.
+            gEntReq = NULL_KEY;
+            requestCap();
+        }
         if (change & CHANGED_OWNER)
         {
             // Clear before reset so state_entry does not briefly serve the prior owner.
@@ -687,6 +706,25 @@ default
         {
             ok = (integer)llGetSubString(data, 0, comma - 1);
             rest = llGetSubString(data, comma + 1, -1);
+        }
+        if (gReadingFree)
+        {
+            // On any other error keep the last known free list.
+            integer known = ok;
+            if (!ok && (integer)rest == XP_ERROR_KEY_NOT_FOUND)
+            {
+                rest = "";
+                known = TRUE;
+            }
+            if (known)
+            {
+                gFree = packedBody(rest);
+                llLinksetDataWrite(LSD_FREE, gFree);
+            }
+            gReadingFree = FALSE;
+            // Always key by current owner (new owner after CHANGED_OWNER / reset).
+            gEntReq = llReadKeyValue(XP_PREFIX + (string)llGetOwner());
+            return;
         }
         if (ok) applyEntCache(rest);
         else if ((integer)rest == XP_ERROR_KEY_NOT_FOUND) applyEntCache("");

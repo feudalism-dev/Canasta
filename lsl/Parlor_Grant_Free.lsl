@@ -1,17 +1,21 @@
-// Parlor — give free games to every registered table owner (Experience database).
-// Keep ONE copy running in a prim on your own land. Never ship it with a table.
+// Parlor - make games free for everyone (Experience database).
+// Run ONCE in a prim on your own land each time you change FREE_FAMILIES,
+// then pick it up. Never ship it with a table.
 // Compile: Mono + the SAME Experience as Parlor_Http / Parlor_Register.
 //
-// Tables already in the field need no changes: they re-read their owner's list
-// (cn.ent.<owner>) each time someone sits, so the game unlocks on the next sit.
-// Sweeps every SWEEP_SEC to pick up new customers. Owner touch = sweep now.
-// Only ever adds games to a list. Safe to run again.
+// 1. Sets the shared list (cn.free) that current hub tables read on every sit.
+// 2. Adds the games to each registered owner's own list (cn.ent.<owner>), for
+//    older tables that do not know about the shared list. This part is permanent:
+//    taking a game out of FREE_FAMILIES later does not remove it from those lists.
+// Retries by itself only if something failed. Owner touch = run again.
 // See Docs/PLAN_PARLOR_HUB.md
 
 /** Comma-separated family ids to give everyone, e.g. "rowshambo,greedy". */
 string FREE_FAMILIES = "rowshambo";
-float SWEEP_SEC = 900.0;
+/** Wait before trying again after a problem. */
+float RETRY_SEC = 900.0;
 
+string XP_FREE = "cn.free";
 string XP_PREFIX = "cn.ent.";
 integer PAGE = 20;
 integer MAX_RETRIES = 4;
@@ -23,6 +27,7 @@ integer STEP_IDLE = 0;
 integer STEP_KEYS = 1;
 integer STEP_READ = 2;
 integer STEP_WRITE = 3;
+integer STEP_FLAG = 4;
 
 integer gStep = 0;
 key gReq = NULL_KEY;
@@ -34,8 +39,6 @@ integer gRetries = 0;
 integer gOwners = 0;
 integer gAdded = 0;
 integer gFailed = 0;
-/** Report the next sweep even if nothing changed (first run and owner touch). */
-integer gReport = TRUE;
 
 // Experience replies are "1,<value>" or "0,<error>". The value can contain commas.
 integer gOk = FALSE;
@@ -85,6 +88,15 @@ string withFree(string packed)
     return "v1|" + body;
 }
 
+/** Set the shared list. Unchecked: creates it, or replaces what was there. */
+askFlag()
+{
+    gStep = STEP_FLAG;
+    llSetTimerEvent(REPLY_SEC);
+    list free = llParseString2List(FREE_FAMILIES, [",", " "], []);
+    gReq = llUpdateKeyValue(XP_FREE, "v1|" + llDumpList2String(free, ","), FALSE, "");
+}
+
 askKeys()
 {
     gStep = STEP_KEYS;
@@ -104,20 +116,18 @@ finishSweep(string problem)
     gStep = STEP_IDLE;
     gReq = NULL_KEY;
     gTodo = [];
-    llSetTimerEvent(SWEEP_SEC);
+    llSetTimerEvent(0.0);
+    if (problem != "" || gFailed > 0) llSetTimerEvent(RETRY_SEC);
     if (problem != "")
     {
         llOwnerSay("Parlor free games: stopped early (" + problem + "). Will try again.");
         return;
     }
-    if (gReport || gAdded > 0 || gFailed > 0)
-    {
-        string s = "Parlor free games: checked " + (string)gOwners + " owners, added "
-            + FREE_FAMILIES + " for " + (string)gAdded + ".";
-        if (gFailed > 0) s += " " + (string)gFailed + " could not be updated; will try again.";
-        llOwnerSay(s);
-    }
-    gReport = FALSE;
+    string s = "Parlor free games: " + FREE_FAMILIES + " set as free. Checked "
+        + (string)gOwners + " owners, updated " + (string)gAdded + ".";
+    if (gFailed > 0) s += " " + (string)gFailed + " could not be updated; will try again.";
+    else s += " Done - you can pick this up.";
+    llOwnerSay(s);
 }
 
 /** Move to the next owner, or the next page when this one is done. */
@@ -143,7 +153,7 @@ startSweep()
     gOwners = 0;
     gAdded = 0;
     gFailed = 0;
-    askKeys();
+    askFlag();
 }
 
 handleKeys()
@@ -241,7 +251,6 @@ default
             llOwnerSay("Parlor free games: already checking…");
             return;
         }
-        gReport = TRUE;
         startSweep();
     }
 
@@ -256,15 +265,21 @@ default
             llSetTimerEvent(PAUSE_SEC);
             return;
         }
-        if (gStep == STEP_KEYS) handleKeys();
+        if (gStep == STEP_FLAG)
+        {
+            if (gOk) askKeys();
+            else finishSweep(llGetExperienceErrorMessage((integer)gRest));
+        }
+        else if (gStep == STEP_KEYS) handleKeys();
         else if (gStep == STEP_READ) handleRead();
         else if (gStep == STEP_WRITE) handleWrite();
     }
 
     timer()
     {
-        // Idle: time for the next sweep. Otherwise a reply was throttled or lost.
+        // Idle: retry after a problem. Otherwise a reply was throttled or lost.
         if (gStep == STEP_IDLE) startSweep();
+        else if (gStep == STEP_FLAG) askFlag();
         else if (gStep == STEP_KEYS) askKeys();
         else
         {

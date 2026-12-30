@@ -14,8 +14,8 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 | `Canasta_HUD.lsl` | Shared; listens for `CN_FAMILY\|tableId\|family`. |
 
 **Experience value:** `v1|canasta,rummy,trick` (comma-separated families).  
-**Free on tables already in the field:** `Parlor_Grant_Free.lsl` runs in one prim on our own land (Mono + the same Experience; never shipped). Every 15 minutes it adds `FREE_FAMILIES` (currently `rowshambo`) to every existing `cn.ent.<owner>` list; tables pick it up on the next sit. Owners who never registered any game have no list, so it cannot reach them.  
-**Free on new hub builds:** `FREE_FAMILIES` in `Parlor_Http.lsl` (currently `rowshambo`). These need no Register box.  
+**Free games:** `FREE_FAMILIES` in `Parlor_Http.lsl` (currently `rowshambo`) is built in. Beyond that, every hub table reads one shared Experience key, `cn.free` (`v1|greedy,yotsy`), before its owner's list, so a new free game needs no table update and no Register box.  
+**Changing the shared list:** edit `FREE_FAMILIES` in `Parlor_Grant_Free.lsl`, run it once in a prim on our own land (Mono + the same Experience; never shipped), then pick it up. It replaces `cn.free` and also adds the games to every existing `cn.ent.<owner>` list, for older tables that do not read `cn.free`. That second part is permanent.  
 **LSD cache:** `cn.ent` (CSV), `cn.fam` (selected family).  
 **Parse note:** Experience dataserver replies are `1,<value>` — split on the **first** comma only (`llCSV2List` breaks once a second family is stored).  
 **Refresh:** Sit / enter / idle status polls re-read Experience (short soft cache) so a Register HUD worn after sitting still unlocks tiles.
