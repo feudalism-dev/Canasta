@@ -182,7 +182,7 @@ export function stepTrickBot(state: TrickState): TrickState | null {
   return res.ok ? res.state : null
 }
 
-const THINK_MS = 380
+const THINK_MS = 860
 
 export async function pumpTrickBots(
   state: TrickState,

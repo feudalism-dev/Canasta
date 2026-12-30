@@ -1615,7 +1615,7 @@ ul {
   display: grid;
   grid-template-columns: minmax(250px, 31%) 1fr;
   gap: 24px;
-  padding: 20px 24px;
+  padding: 20px 24px 28px;
   background: #07140f;
   color: var(--cream);
 }
@@ -1637,6 +1637,10 @@ ul {
 
 .scoreboard-side {
   gap: 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass) rgba(0, 0, 0, 0.35);
 }
 
 .scoreboard-group {
@@ -1736,13 +1740,18 @@ ul {
   margin: 14px 0 0;
   padding: 0;
   display: grid;
-  grid-template-rows: repeat(10, minmax(0, 1fr));
+  grid-template-rows: repeat(10, minmax(2.15rem, 1fr));
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass) rgba(0, 0, 0, 0.35);
 }
 
 .scoreboard-list li {
   display: grid;
   grid-template-columns: 44px 1fr auto;
   align-items: center;
+  min-height: 2.15rem;
   padding: 0 12px;
   border-bottom: 1px solid rgba(201, 162, 39, 0.2);
   font-size: 22px;
@@ -1790,6 +1799,12 @@ ul {
 
   .scoreboard-side {
     min-height: auto;
+    overflow: visible;
+  }
+
+  .scoreboard-list {
+    overflow: visible;
+    grid-template-rows: repeat(10, minmax(2.4rem, auto));
   }
 
   .scoreboard-root button {

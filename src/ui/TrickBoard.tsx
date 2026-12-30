@@ -1,22 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Suit } from '../core/cards'
-import { SUITS } from '../core/cards'
-import type { TrickMove, TrickState, TrickVariant } from '../core/trick/types'
-import { createTrickMatch, dealNextTrickRound } from '../core/trick/state'
+import { SUITS, suitGlyph, type Suit } from '../core/cards'
+import { pumpTrickBots } from '../ai/trickBot'
 import { applyTrickMove, legalPlays } from '../core/trick/rules'
-import { passDirectionLabel } from '../core/trick/variants'
+import { sortTrickHand } from '../core/trick/deck'
+import { legalOhHellBids } from '../core/trick/ohHellRules'
 import {
+  ROOSTER_BID_STEP,
   ROOSTER_COLOR,
+  ROOSTER_MAX_BID,
   ROOSTER_MIN_BID,
   ROOSTER_NEST_SIZE,
+  isRoosterBird,
+  roosterColorLabel,
+  roosterFaceLabel,
   sortRoosterHand,
 } from '../core/trick/roosterDeck'
 import { suggestedBids, teamOfIndex } from '../core/trick/roosterRules'
-import { legalOhHellBids } from '../core/trick/ohHellRules'
-import { sortTrickHand } from '../core/trick/deck'
-import { trickVariantLabel } from '../core/trick/variants'
-import { pumpTrickBots } from '../ai/trickBot'
+import { createTrickMatch, dealNextTrickRound } from '../core/trick/state'
+import type { PlayedCard, TrickMove, TrickState, TrickVariant } from '../core/trick/types'
+import { passDirectionLabel, trickVariantLabel } from '../core/trick/variants'
+import type { Card } from '../core/cards'
 import { CardView } from './CardView'
+import { playDealSfx, playSfx, playYourTurnBell } from './sfx'
+import {
+  TRICK_HOLD_MS,
+  TRICK_STEP_MS,
+  finishedTrick,
+  prefersReducedMotion,
+  type FinishedTrick,
+} from './trickPace'
+import '../styles/trick.css'
 
 export type TrickBoardController = {
   state: TrickState
@@ -35,12 +48,51 @@ type Props = {
   controller?: TrickBoardController | null
 }
 
+type Slot = 'you' | 'left' | 'across' | 'right'
+
 function mergeHandOrder(prev: string[], handIds: string[]): string[] {
   const live = new Set(handIds)
   const kept = prev.filter((id) => live.has(id))
   const keptSet = new Set(kept)
   const added = handIds.filter((id) => !keptSet.has(id))
   return [...kept, ...added]
+}
+
+function stamp(state: TrickState): string {
+  return [
+    state.round,
+    state.phase,
+    state.current,
+    state.trick.length,
+    state.log.length,
+    state.players.map((p) => p.hand.map((c) => c.id).join(',')).join('|'),
+    state.lastTrickNote ?? '',
+    state.bidAmount,
+    state.trump ?? '',
+  ].join('/')
+}
+
+function slotOf(index: number, localIndex: number, n: number): Slot {
+  const rel = (index - localIndex + n) % n
+  if (rel === 0) return 'you'
+  if (n === 2) return 'across'
+  if (n === 3) return rel === 1 ? 'left' : 'right'
+  if (rel === 1) return 'left'
+  if (rel === 2) return 'across'
+  return 'right'
+}
+
+function cardName(card: Card, rooster: boolean): string {
+  if (!rooster) return `${card.rank} of ${card.suit}`
+  if (isRoosterBird(card)) return 'Bird'
+  return `${roosterFaceLabel(card)} ${roosterColorLabel(card)}`
+}
+
+function trumpText(state: TrickState): string {
+  const trump = state.trump
+  if (!trump || trump === 'J') return ''
+  if (state.config.variant === 'rooster') return ROOSTER_COLOR[trump]
+  return `${suitGlyph(trump)}`
 }
 
 export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
@@ -51,8 +103,17 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
   const [aiThinking, setAiThinking] = useState(false)
   const [handOrder, setHandOrder] = useState<string[]>([])
   const [dragOverId, setDragOverId] = useState<string | null>(null)
+  const [bidPick, setBidPick] = useState(ROOSTER_MIN_BID)
+  const [shown, setShown] = useState<TrickState | null>(null)
+  const [hold, setHold] = useState<FinishedTrick | null>(null)
   const dragFromId = useRef<string | null>(null)
   const dragged = useRef(false)
+  const queue = useRef<TrickState[]>([])
+  const shownRef = useRef<TrickState | null>(null)
+  const busy = useRef(false)
+  const lastShow = useRef(0)
+  const timer = useRef(0)
+  const belled = useRef('')
 
   useEffect(() => {
     if (!controller?.onChange) return
@@ -71,6 +132,7 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
     let cancelled = false
     let cur = createTrickMatch(names, computers, variant)
     setFallback(cur)
+    playDealSfx()
     void (async () => {
       setAiThinking(true)
       cur = await pumpTrickBots(cur, {
@@ -92,9 +154,72 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
   }, [controller, yourName, variant])
 
   void tick
-  const state = controller?.state ?? fallback
+  const live = controller?.state ?? fallback
   const localIndex = controller?.localIndex ?? 0
   const thinking = controller?.aiThinking ?? aiThinking
+
+  useEffect(() => {
+    return () => {
+      if (timer.current) window.clearTimeout(timer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!live) return
+    const prev = shownRef.current
+    if (prev && stamp(prev) === stamp(live) && queue.current.length === 0 && !busy.current) return
+    if (!prev || live.round !== prev.round || (prev.phase !== 'play' && live.phase === 'bid')) {
+      queue.current = []
+      shownRef.current = live
+      setShown(live)
+      setHold(null)
+      lastShow.current = Date.now()
+      return
+    }
+    queue.current.push(live)
+    const drain = () => {
+      if (busy.current) return
+      const next = queue.current.shift()
+      if (!next) return
+      const from = shownRef.current
+      const done = from ? finishedTrick(from, next) : null
+      const reduced = prefersReducedMotion()
+      const holdMs = reduced ? 1100 : TRICK_HOLD_MS
+      const stepMs = reduced ? 220 : TRICK_STEP_MS
+      if (done) {
+        busy.current = true
+        shownRef.current = next
+        setShown(next)
+        setHold(done)
+        lastShow.current = Date.now()
+        timer.current = window.setTimeout(() => {
+          setHold(null)
+          busy.current = false
+          drain()
+        }, holdMs)
+        return
+      }
+      const grew = Boolean(from && next.trick.length > from.trick.length)
+      const wait = grew ? Math.max(0, stepMs - (Date.now() - lastShow.current)) : 0
+      if (wait > 0) {
+        busy.current = true
+        queue.current.unshift(next)
+        timer.current = window.setTimeout(() => {
+          busy.current = false
+          drain()
+        }, wait)
+        return
+      }
+      shownRef.current = next
+      setShown(next)
+      lastShow.current = Date.now()
+      if (queue.current.length) drain()
+    }
+    drain()
+  }, [live, tick])
+
+  const state = shown ?? live
+  const holding = Boolean(hold)
   const you = state?.players[localIndex]
   const game = state?.config.variant ?? variant
   const isRooster = game === 'rooster'
@@ -106,10 +231,12 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
   const yourTurn = Boolean(
     state &&
       you &&
+      !holding &&
       state.current === localIndex &&
       state.phase !== 'roundEnd' &&
       state.phase !== 'matchEnd',
   )
+  const canPass = Boolean(state && state.phase === 'pass' && !state.passed[localIndex] && !holding)
   const roundOver = state?.phase === 'roundEnd'
   const matchOver = state?.phase === 'matchEnd'
   const legal =
@@ -122,89 +249,46 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
     setHandOrder((prev) => mergeHandOrder(prev, handIdsKey ? handIdsKey.split('|') : []))
   }, [handIdsKey])
 
-  const handById = useMemo(() => new Map((you?.hand ?? []).map((c) => [c.id, c])), [handIdsKey, you?.hand])
+  const handById = useMemo(() => new Map((you?.hand ?? []).map((c) => [c.id, c])), [you?.hand])
   const orderedHand = useMemo(
-    () => handOrder.map((id) => handById.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c)),
+    () => handOrder.map((id) => handById.get(id)).filter((c): c is Card => Boolean(c)),
     [handOrder, handById],
   )
 
-  const actingName = state?.players[state.current]?.name ?? 'Someone'
-  const status = useMemo(() => {
-    if (!state || !you) return 'Dealing…'
-    if (matchOver) {
-      const w = state.players.find((p) => p.id === state.winnerId)
-      return `Match over — ${w?.name ?? 'winners'} win`
-    }
-    if (roundOver) {
-      return state.lastHandNote
-        ? `${state.lastHandNote} Deal next hand when ready.`
-        : 'Hand over — Deal next hand when ready.'
-    }
-    if (thinking) return 'Waiting for computers…'
-    if (state.phase === 'bid') {
-      if (isSpades) {
-        return yourTurn ? 'Bid 0–13 tricks (0 = Nil)' : `${actingName} is bidding`
-      }
-      if (isOhHell) {
-        return yourTurn
-          ? `Bid exact tricks (0–${state.handSize})`
-          : `${actingName} is bidding`
-      }
-      if (isEuchre) {
-        const up = state.nest[0]
-        return yourTurn
-          ? state.euchreRound === 1
-            ? `Order up ${up ? `${up.rank}${up.suit}` : 'trump'} or pass`
-            : 'Name a trump suit (not the turned suit) or pass'
-          : `${actingName} is bidding`
-      }
-      return yourTurn
-        ? `Bid (min ${ROOSTER_MIN_BID}) or pass${state.bidAmount ? ` · high ${state.bidAmount}` : ''}`
-        : `${actingName} is bidding${state.bidAmount ? ` · high ${state.bidAmount}` : ''}`
-    }
-    if (state.phase === 'nest') {
-      return yourTurn
-        ? `Select ${ROOSTER_NEST_SIZE} cards to bury in the nest`
-        : `${actingName} is burying the nest`
-    }
-    if (state.phase === 'trump') {
-      return yourTurn ? 'Name trump color' : `${actingName} is naming trump`
-    }
-    if (state.phase === 'pass') {
-      return `Select 3 cards to pass ${passDirectionLabel(state.passDirection)}`
-    }
-    if (state.lastTrickNote && state.trick.length === 0) {
-      if (yourTurn) return `${state.lastTrickNote}. Your lead.`
-      return `${state.lastTrickNote}. ${actingName} leads.`
-    }
-    if (!yourTurn) return `Wait — ${actingName} is playing`
-    if (state.trick.length === 0) {
-      if (isRooster) return 'Your lead — any card'
-      return state.heartsBroken
-        ? 'Your lead — play any card'
-        : 'Your lead — hearts locked until broken (unless only hearts)'
-    }
-    return 'Follow suit if you can'
-  }, [state, you, yourTurn, roundOver, matchOver, thinking, actingName, isRooster, isSpades, isEuchre, isOhHell])
+  const bidFloor = state && isRooster && state.phase === 'bid' ? (suggestedBids(state)[0] ?? ROOSTER_MIN_BID) : ROOSTER_MIN_BID
+  useEffect(() => {
+    setBidPick(bidFloor)
+  }, [bidFloor])
+
+  useEffect(() => {
+    if (!yourTurn || !state) return
+    const key = `${state.round}:${state.phase}:${state.trick.length}:${state.current}`
+    if (belled.current === key) return
+    belled.current = key
+    playYourTurnBell()
+  }, [yourTurn, state])
 
   const play = (move: TrickMove) => {
+    if (holding) return
     if (controller) {
       const res = controller.submit(move)
       if (!res.ok) setErr(res.error)
       else {
         setErr('')
         setSelected([])
+        if (move.t === 'play') playSfx('discard')
       }
       return
     }
-    if (!state) return
-    const res = applyTrickMove(state, move)
+    if (!live) return
+    const res = applyTrickMove(live, move)
     if (!res.ok) {
       setErr(res.error)
       return
     }
     setErr('')
     setSelected([])
+    if (move.t === 'play') playSfx('discard')
     let next = res.state
     setFallback(next)
     void (async () => {
@@ -224,10 +308,11 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
       dragged.current = false
       return
     }
-    if (!state || !yourTurn) return
+    if (!state || holding) return
     if (state.phase === 'pass' || state.phase === 'nest') {
-      const max =
-        state.phase === 'nest' ? (state.config.variant === 'euchre' ? 1 : ROOSTER_NEST_SIZE) : 3
+      if (state.phase === 'pass' && !canPass) return
+      if (state.phase === 'nest' && !yourTurn) return
+      const max = state.phase === 'nest' ? (state.config.variant === 'euchre' ? 1 : ROOSTER_NEST_SIZE) : 3
       setSelected((prev) => {
         if (prev.includes(id)) return prev.filter((x) => x !== id)
         if (prev.length >= max) return prev
@@ -236,8 +321,9 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
       return
     }
     if (state.phase === 'play') {
+      if (!yourTurn) return
       if (!legal.has(id)) {
-        setErr('That card is not a legal play')
+        setErr(followHint(state, isRooster))
         return
       }
       play({ t: 'play', cardId: id })
@@ -259,16 +345,14 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
 
   const sortMyHand = () => {
     if (!you || !state) return
-    const sorted = isRooster
-      ? sortRoosterHand(you.hand, state.trump)
-      : sortTrickHand(you.hand)
+    const sorted = isRooster ? sortRoosterHand(you.hand, state.trump) : sortTrickHand(you.hand)
     setHandOrder(sorted.map((c) => c.id))
   }
 
   if (!state || !you) {
     return (
-      <div className="shell-game trick-board">
-        <p className="muted">Dealing…</p>
+      <div className="tk-root">
+        <p>Dealing…</p>
         <button type="button" className="btn ghost" onClick={onExit}>
           Quit to Menu
         </button>
@@ -276,128 +360,113 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
     )
   }
 
-  const ascending = state.config.scoreAscending === true
-  const ranked = [...state.players].sort((a, b) => (ascending ? a.score - b.score : b.score - a.score))
-  const leaderId = ranked[0]?.id
-  const handScoreById = new Map((state.lastHandScores ?? []).map((l) => [l.playerId, l]))
+  const n = state.players.length
+  const cardsOnTable: PlayedCard[] = hold ? hold.cards : state.trick
+  const trump = trumpText(state)
   const roosterBids = isRooster && state.phase === 'bid' ? suggestedBids(state) : []
   const ohHellBids = isOhHell && state.phase === 'bid' ? legalOhHellBids(state) : []
-  const trumpLabel =
-    isRooster && state.trump && state.trump !== 'J'
-      ? ROOSTER_COLOR[state.trump as Exclude<Suit, 'J'>]
-      : state.trump && state.trump !== 'J'
-        ? state.trump
-        : null
-  const playTo = state.config.playTo
+  const prompt = tablePrompt({
+    state,
+    hold,
+    yourTurn,
+    canPass,
+    thinking,
+    isRooster,
+    isSpades,
+    isEuchre,
+    isOhHell,
+  })
+
+  const seat = (index: number) => {
+    const p = state.players[index]!
+    const slot = slotOf(index, localIndex, n)
+    const partner = isPartners && index !== localIndex && teamOfIndex(index) === teamOfIndex(localIndex)
+    const theirTurn = !holding && !roundOver && !matchOver && state.phase !== 'pass' && state.current === index
+    const bid = state.playerBids[index]
+    return (
+      <div key={p.id} className={`tk-seat is-${slot}${theirTurn ? ' is-turn' : ''}${index === localIndex ? ' is-you' : ''}`}>
+        <strong>{index === localIndex ? 'You' : p.name}</strong>
+        <span>
+          Score {p.score}
+          {partner ? ' · partner' : ''}
+          {` · ${p.hand.length} cards`}
+        </span>
+        <em>
+          {bid != null ? `Bid ${bid === 0 && isSpades ? 'nil' : bid} · ` : ''}
+          {state.tricksTaken[index] ?? 0} {(state.tricksTaken[index] ?? 0) === 1 ? 'trick' : 'tricks'}
+          {isRooster && (state.phase === 'play' || roundOver) ? ` · team ${state.teamTaken[teamOfIndex(index)]}` : ''}
+        </em>
+      </div>
+    )
+  }
 
   return (
-    <div className={`shell-game trick-board${yourTurn ? ' is-your-turn' : ''}`}>
-      <header className="rummy-head">
+    <div className={`tk-root${yourTurn || canPass ? ' is-your-turn' : ''}${holding ? ' is-holding' : ''}`}>
+      <header className="tk-rail">
         <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
+          Leave
         </button>
-        <div>
-          <h2>
-            {trickVariantLabel(game)} · {state.players.length} players
-            {isPartners ? ' · partners across' : ''}
-          </h2>
-          <p className="muted">
+        <div className="tk-title">
+          <h2>{trickVariantLabel(game)}</h2>
+          <p>
             Hand {state.round}
-            {isRooster && state.bidAmount ? ` · bid ${state.bidAmount}` : ''}
-            {trumpLabel ? ` · trump ${trumpLabel}` : ''}
-            {isSpades ? (state.heartsBroken ? ' · spades broken' : ' · spades locked') : ''}
+            {state.bidAmount ? ` · bid ${state.bidAmount}` : ''}
+            {trump ? ` · trump ${trump}` : ''}
+            {isSpades ? (state.heartsBroken ? ' · spades open' : ' · spades locked') : ''}
+            {game === 'hearts' ? (state.heartsBroken ? ' · hearts open' : ' · hearts locked') : ''}
             {isOhHell ? ` · ${state.handSize} cards` : ''}
-            {isEuchre && state.nest[0] && state.phase === 'bid'
-              ? ` · up ${state.nest[0].rank}${state.nest[0].suit}`
-              : ''}
-            {playTo != null
-              ? ` · to ${playTo}${ascending ? ' (lowest)' : ''}`
-              : ''}
-          </p>
-          <p className="rummy-tip">
-            {isRooster
-              ? 'Bid for the nest, bury five, name trump. Counters: 5=5, 10/14=10, bird=20.'
-              : isSpades
-                ? 'Bid tricks (0 = Nil). ♠ trump. Bags every 10 cost 100. First team to 500.'
-                : isEuchre
-                  ? 'Order up or name trump. Right/left bowers. Makers need 3 tricks. First to 10.'
-                  : isOhHell
-                    ? 'Bid exact tricks. Dealer cannot make the total equal hand size. Exact = 10 + tricks.'
-                    : 'Pass three, then follow suit. Hearts = 1, Q♠ = 13. Shoot the moon for 26.'}
+            {state.config.playTo != null ? ` · to ${state.config.playTo}` : ''}
+            {isPartners ? ' · partners across' : ''}
           </p>
         </div>
       </header>
 
-      <div
-        className={`rummy-turn-banner is-${yourTurn ? 'you' : thinking ? 'wait' : 'other'}`}
-        role="status"
-      >
-        <strong>
-          {thinking ? 'Computers are thinking…' : yourTurn ? 'Your turn' : `${actingName}'s turn`}
-        </strong>
-        <span>{status}</span>
+      <div className="tk-table">
+        {state.players.map((_, i) => (i === localIndex ? null : seat(i)))}
+        <div className="tk-well" aria-label="Trick">
+          {cardsOnTable.length === 0 && !hold ? (
+            <p className="tk-well-wait">{state.phase === 'play' ? (state.lastTrickNote || 'Lead') : ''}</p>
+          ) : (
+            cardsOnTable.map((t) => {
+              const idx = state.players.findIndex((p) => p.seat === t.seat)
+              const slot = slotOf(idx < 0 ? 0 : idx, localIndex, n)
+              const won = Boolean(hold && t.seat === hold.winnerSeat)
+              return (
+                <div key={t.card.id} className={`tk-played is-${slot}${won ? ' is-winner' : ''}`}>
+                  <span>{state.players[idx]?.name ?? ''}</span>
+                  <CardView card={t.card} size="lg" palette={palette} />
+                </div>
+              )
+            })
+          )}
+        </div>
       </div>
 
-      {err ? <p className="error">{err}</p> : null}
-
-      <div className="rummy-scoreboard" aria-label="Match scores">
-        {state.players.map((p, pi) => {
-          const line = handScoreById.get(p.id)
-          const isLeader = p.id === leaderId
-          const isWinner = matchOver && p.id === state.winnerId
-          const isTheirTurn = !roundOver && !matchOver && state.current === pi
-          const tricks = state.tricksTaken[pi] ?? 0
-          const handPts = p.takenThisHand
-          const partner = isPartners ? (pi % 2 === 0 ? '1+3' : '2+4') : null
-          const bid = state.playerBids[pi]
-          return (
-            <div
-              key={p.id}
-              className={`rummy-score-card${isLeader ? ' is-leader' : ''}${isWinner ? ' is-winner' : ''}${isTheirTurn ? ' is-turn' : ''}`}
-            >
-              <span className="rummy-score-name">
-                {p.name}
-                {pi === localIndex ? ' (you)' : ''}
-                {partner ? ` · ${partner}` : ''}
-                {isWinner ? ' — wins' : isLeader && !matchOver ? ' · lead' : ''}
-              </span>
-              <span className="rummy-score-total">{p.score}</span>
-              {roundOver || matchOver ? (
-                <span className="rummy-score-delta">
-                  {line
-                    ? `${line.delta > 0 ? '+' : ''}${line.delta} this hand`
-                    : '—'}
-                </span>
-              ) : (
-                <span className="rummy-score-delta">
-                  {bid != null ? `bid ${bid === 0 && isSpades ? 'Nil' : bid} · ` : ''}
-                  {tricks} trick{tricks === 1 ? '' : 's'}
-                  {isRooster ? ` · ${handPts} pts` : ''}
-                  {isSpades ? ` · bags ${state.bags[teamOfIndex(pi)]}` : ''}
-                  {isRooster && state.phase === 'play'
-                    ? ` · team ${state.teamTaken[teamOfIndex(pi)]}`
-                    : ''}
-                  {isTheirTurn ? (pi === localIndex ? ' · YOUR TURN' : ' · THEIR TURN') : ''}
-                </span>
-              )}
-            </div>
-          )
-        })}
-      </div>
+      <p className="tk-prompt" role="status">
+        {holding ? hold?.note : prompt}
+      </p>
+      {err ? <p className="tk-error">{err}</p> : null}
 
       {roundOver || matchOver ? (
-        <div className="rummy-hand-end">
-          <p className="rummy-hand-end-note">
-            {matchOver
-              ? `Match over — ${state.players.find((p) => p.id === state.winnerId)?.name ?? 'winner'} wins.`
-              : state.lastHandNote ?? 'Hand over.'}
-          </p>
-          <div className="rummy-actions">
+        <div className="tk-result">
+          <p>{matchOver ? `${state.players.find((p) => p.id === state.winnerId)?.name ?? 'Winner'} wins the match.` : state.lastHandNote ?? 'Hand over.'}</p>
+          {state.lastHandScores ? (
+            <ul>
+              {state.lastHandScores.map((line) => (
+                <li key={line.playerId}>
+                  {line.name} {line.delta > 0 ? '+' : ''}
+                  {line.delta} · {line.total}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="tk-actions">
             {roundOver ? (
               <button
                 type="button"
                 className="btn primary"
                 onClick={() => {
+                  playDealSfx()
                   if (controller) controller.nextHand()
                   else setFallback(dealNextTrickRound(state))
                 }}
@@ -405,88 +474,42 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
                 Deal next hand
               </button>
             ) : null}
-            <button
-              type="button"
-              className={matchOver ? 'btn primary' : 'btn secondary'}
-              onClick={() => {
-                if (controller?.newMatch) controller.newMatch()
-                else if (!controller) {
-                  setFallback(
-                    createTrickMatch(
-                      state.players.map((p) => p.name),
-                      state.players.map((p) => p.isComputer),
-                      variant,
-                    ),
-                  )
-                }
-              }}
-            >
-              New match
-            </button>
-            <button type="button" className="btn ghost" onClick={onExit}>
-              Leave table
-            </button>
+            {controller?.newMatch || !controller ? (
+              <button
+                type="button"
+                className={matchOver ? 'btn primary' : 'btn secondary'}
+                onClick={() => {
+                  playDealSfx()
+                  if (controller?.newMatch) controller.newMatch()
+                  else {
+                    setFallback(
+                      createTrickMatch(
+                        state.players.map((p) => p.name),
+                        state.players.map((p) => p.isComputer),
+                        variant,
+                      ),
+                    )
+                  }
+                }}
+              >
+                New match
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
 
-      <div className="trick-current" aria-label="Current trick">
-        <span className="pile-label">
-          {state.phase === 'bid'
-            ? `Auction · high ${state.bidAmount || '—'}`
-            : state.phase === 'nest' || state.phase === 'trump'
-              ? `Nest · bury then name trump`
-              : `Trick · ${state.trick.length}/${state.players.length}`}
-          {state.phase === 'play'
-            ? ` · you have ${state.tricksTaken[localIndex] ?? 0} this hand`
-            : ''}
-        </span>
-        {state.lastTrickNote && state.trick.length === 0 && !roundOver && !matchOver ? (
-          <p className="trick-taken-banner" role="status">
-            {state.lastTrickNote}
-          </p>
-        ) : null}
-        <div className="rummy-card-row">
-          {state.phase === 'bid' || state.phase === 'nest' || state.phase === 'trump' ? (
-            <div className="pile-empty">
-              {state.phase === 'bid'
-                ? 'Bidding…'
-                : state.phase === 'nest'
-                  ? 'Bidder arranging nest…'
-                  : 'Naming trump…'}
-            </div>
-          ) : state.trick.length === 0 ? (
-            <div className="pile-empty">
-              {state.lastTrickNote ? 'Next lead…' : 'Waiting for lead'}
-            </div>
-          ) : (
-            state.trick.map((t) => (
-              <div key={t.card.id} className="trick-play">
-                <span className="muted tiny">
-                  {state.players.find((p) => p.seat === t.seat)?.name ?? `P${t.seat + 1}`}
-                </span>
-                <CardView card={t.card} size="lg" palette={palette} />
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      {seat(localIndex)}
 
-      <div className={`rummy-hand${yourTurn ? ' is-active' : ''}`}>
+      <div className={`tk-hand${orderedHand.length > 8 ? ' is-tight' : ''}`}>
         {orderedHand.map((c) => {
-          const dim =
-            state.phase === 'play' && yourTurn && !legal.has(c.id) ? ' is-illegal' : ''
-          const canClick =
-            yourTurn &&
-            (state.phase === 'pass' ||
-              state.phase === 'nest' ||
-              (state.phase === 'play' && legal.has(c.id)))
+          const illegal = state.phase === 'play' && yourTurn && !legal.has(c.id)
           return (
             <button
               key={c.id}
               type="button"
-              className={`rummy-hand-slot${selected.includes(c.id) ? ' is-selected' : ''}${dim}${dragOverId === c.id ? ' is-drop-target' : ''}`}
-              disabled={state.phase === 'play' ? !canClick : false}
+              className={`tk-slot${selected.includes(c.id) ? ' is-selected' : ''}${illegal ? ' is-illegal' : ''}${dragOverId === c.id ? ' is-drop' : ''}`}
+              aria-label={cardName(c, isRooster)}
               draggable
               onDragStart={(e) => {
                 dragFromId.current = c.id
@@ -517,78 +540,89 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
               }}
               onClick={() => toggle(c.id)}
             >
-              <CardView card={c} size="md" selected={selected.includes(c.id)} palette={palette} />
+              <CardView
+                card={c}
+                size="md"
+                selected={selected.includes(c.id)}
+                legal={state.phase === 'play' && yourTurn && legal.has(c.id)}
+                dimmed={illegal}
+                palette={palette}
+              />
             </button>
           )
         })}
       </div>
-      <p className="muted tiny rummy-hand-hint">Drag cards to rearrange · Sort groups by color</p>
 
-      <div className="rummy-actions">
+      <div className="tk-actions">
         <button type="button" className="btn ghost" onClick={sortMyHand}>
           Sort hand
         </button>
 
-        {!roundOver && !matchOver && state.phase === 'pass' ? (
-          <button
-            type="button"
-            className="btn primary"
-            disabled={!yourTurn || selected.length !== 3}
-            onClick={() => play({ t: 'pass', cardIds: selected })}
-          >
+        {canPass ? (
+          <button type="button" className="btn primary" disabled={selected.length !== 3} onClick={() => play({ t: 'pass', cardIds: selected })}>
             Pass 3 {passDirectionLabel(state.passDirection)}
           </button>
         ) : null}
 
-        {!roundOver && !matchOver && state.phase === 'bid' && yourTurn && isRooster ? (
+        {yourTurn && state.phase === 'bid' && isRooster ? (
           <>
-            <button type="button" className="btn secondary" onClick={() => play({ t: 'passBid' })}>
-              Pass
-            </button>
-            {roosterBids.slice(0, 8).map((amount) => (
-              <button
-                key={amount}
-                type="button"
-                className="btn primary"
-                onClick={() => play({ t: 'bid', amount })}
-              >
-                Bid {amount}
+            {state.bidAmount === 0 && state.bidPassed.filter((p, i) => i !== localIndex && p).length >= 3 ? null : (
+              <button type="button" className="btn secondary" onClick={() => play({ t: 'passBid' })}>
+                Pass
               </button>
-            ))}
+            )}
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={bidPick <= (roosterBids[0] ?? ROOSTER_MIN_BID)}
+              onClick={() => setBidPick((v) => Math.max(roosterBids[0] ?? ROOSTER_MIN_BID, v - ROOSTER_BID_STEP))}
+              aria-label="Lower bid"
+            >
+              −
+            </button>
+            <span className="tk-bid">{bidPick}</span>
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={bidPick >= ROOSTER_MAX_BID}
+              onClick={() => setBidPick((v) => Math.min(ROOSTER_MAX_BID, v + ROOSTER_BID_STEP))}
+              aria-label="Raise bid"
+            >
+              +
+            </button>
+            <button type="button" className="btn primary" onClick={() => play({ t: 'bid', amount: bidPick })}>
+              Bid {bidPick}
+            </button>
           </>
         ) : null}
 
-        {!roundOver && !matchOver && state.phase === 'bid' && yourTurn && isSpades ? (
-          <>
-            {Array.from({ length: 14 }, (_, i) => i).map((amount) => (
-              <button
-                key={amount}
-                type="button"
-                className="btn primary"
-                onClick={() => play({ t: 'bid', amount })}
-              >
+        {yourTurn && state.phase === 'bid' && isSpades
+          ? Array.from({ length: 14 }, (_, i) => i).map((amount) => (
+              <button key={amount} type="button" className="btn primary" onClick={() => play({ t: 'bid', amount })}>
                 {amount === 0 ? 'Nil' : amount}
               </button>
-            ))}
-          </>
-        ) : null}
+            ))
+          : null}
 
-        {!roundOver && !matchOver && state.phase === 'bid' && yourTurn && isOhHell ? (
-          <>
-            {ohHellBids.map((amount) => (
-              <button
-                key={amount}
-                type="button"
-                className="btn primary"
-                onClick={() => play({ t: 'bid', amount })}
-              >
-                Bid {amount}
-              </button>
-            ))}
-          </>
-        ) : null}
+        {yourTurn && state.phase === 'bid' && isOhHell
+          ? Array.from({ length: state.handSize + 1 }, (_, amount) => {
+              const allowed = ohHellBids.includes(amount)
+              return (
+                <button
+                  key={amount}
+                  type="button"
+                  className="btn primary"
+                  disabled={!allowed}
+                  title={allowed ? undefined : 'The dealer cannot make the bids add up to the hand size'}
+                  onClick={() => play({ t: 'bid', amount })}
+                >
+                  {amount}
+                </button>
+              )
+            })
+          : null}
 
-        {!roundOver && !matchOver && state.phase === 'bid' && yourTurn && isEuchre ? (
+        {yourTurn && state.phase === 'bid' && isEuchre ? (
           <>
             <button type="button" className="btn secondary" onClick={() => play({ t: 'passBid' })}>
               Pass
@@ -604,52 +638,90 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
               </>
             ) : (
               SUITS.filter((s) => s !== state.nest[0]?.suit).map((suit) => (
-                <button
-                  key={suit}
-                  type="button"
-                  className="btn primary"
-                  onClick={() => play({ t: 'nameTrump', suit })}
-                >
-                  Trump {suit}
+                <button key={suit} type="button" className="btn primary" onClick={() => play({ t: 'nameTrump', suit })}>
+                  {suitGlyph(suit)} trump
                 </button>
               ))
             )}
           </>
         ) : null}
 
-        {!roundOver && !matchOver && state.phase === 'nest' ? (
+        {yourTurn && state.phase === 'nest' ? (
           <button
             type="button"
             className="btn primary"
-            disabled={
-              !yourTurn ||
-              selected.length !== (isEuchre ? 1 : ROOSTER_NEST_SIZE)
-            }
+            disabled={selected.length !== (isEuchre ? 1 : ROOSTER_NEST_SIZE)}
             onClick={() => play({ t: 'nestDiscard', cardIds: selected })}
           >
-            {isEuchre
-              ? `Discard ${selected.length}/1`
-              : `Bury ${selected.length}/${ROOSTER_NEST_SIZE}`}
+            {isEuchre ? `Discard ${selected.length}/1` : `Bury ${selected.length}/${ROOSTER_NEST_SIZE}`}
           </button>
         ) : null}
 
-        {!roundOver && !matchOver && state.phase === 'trump' && yourTurn ? (
-          <>
-            {SUITS.map((suit) => (
-              <button
-                key={suit}
-                type="button"
-                className="btn primary"
-                onClick={() => play({ t: 'nameTrump', suit })}
-              >
-                Trump {isRooster ? ROOSTER_COLOR[suit as Exclude<Suit, 'J'>] : suit}
+        {yourTurn && state.phase === 'trump'
+          ? SUITS.map((suit) => (
+              <button key={suit} type="button" className="btn primary" onClick={() => play({ t: 'nameTrump', suit })}>
+                Trump {isRooster ? ROOSTER_COLOR[suit as Exclude<Suit, 'J'>] : suitGlyph(suit)}
               </button>
-            ))}
-          </>
-        ) : null}
+            ))
+          : null}
       </div>
-
-      <p className="muted tiny">{state.log.slice(-3).join(' · ')}</p>
     </div>
   )
+}
+
+function followHint(state: TrickState, rooster: boolean): string {
+  const led = state.trick[0]?.card
+  if (!led) return 'That card cannot be played now.'
+  if (rooster) {
+    if (isRoosterBird(led) || led.suit === state.trump) {
+      return `Trump was led. Play ${trumpText(state) || 'trump'} or the Bird if you have one.`
+    }
+    return `Follow ${roosterColorLabel(led)} if you can.`
+  }
+  return `Follow ${suitGlyph(led.suit)} if you can.`
+}
+
+function tablePrompt(args: {
+  state: TrickState
+  hold: FinishedTrick | null
+  yourTurn: boolean
+  canPass: boolean
+  thinking: boolean
+  isRooster: boolean
+  isSpades: boolean
+  isEuchre: boolean
+  isOhHell: boolean
+}): string {
+  const { state, hold, yourTurn, canPass, thinking } = args
+  if (hold) return hold.note
+  if (state.phase === 'matchEnd') return 'Match over.'
+  if (state.phase === 'roundEnd') return state.lastHandNote ?? 'Hand over.'
+  const who = state.players[state.current]?.name ?? 'Someone'
+  if (state.phase === 'pass') {
+    if (canPass) return `Choose 3 cards to pass ${passDirectionLabel(state.passDirection)}.`
+    return 'Waiting for the other passes.'
+  }
+  if (state.phase === 'bid') {
+    if (!yourTurn) return thinking ? `${who} is bidding.` : `${who} is bidding.`
+    if (args.isSpades) return 'Bid how many tricks you will take. Nil means none.'
+    if (args.isOhHell) return `Bid exactly how many tricks you will take, from 0 to ${state.handSize}.`
+    if (args.isEuchre) {
+      const up = state.nest[0]
+      return state.euchreRound === 1
+        ? `Order up ${up ? `${up.rank}${suitGlyph(up.suit)}` : 'the turned card'}, go alone, or pass.`
+        : 'Name a trump suit, or pass.'
+    }
+    return `Bid ${state.bidAmount ? `above ${state.bidAmount}` : `at least ${ROOSTER_MIN_BID}`}, or pass.`
+  }
+  if (state.phase === 'nest') {
+    if (!yourTurn) return `${who} is burying cards.`
+    return args.isEuchre ? 'Choose 1 card to discard.' : `Choose ${ROOSTER_NEST_SIZE} cards to bury.`
+  }
+  if (state.phase === 'trump') return yourTurn ? 'Name the trump color.' : `${who} is naming trump.`
+  if (state.lastTrickNote && state.trick.length === 0) {
+    return yourTurn ? `${state.lastTrickNote}. Your lead.` : `${state.lastTrickNote}. ${who} leads.`
+  }
+  if (!yourTurn) return `${who} is playing.`
+  if (state.trick.length === 0) return 'Your lead. Tap a card to play it.'
+  return 'Your turn. Tap a legal card.'
 }
