@@ -48,6 +48,7 @@ describe('Rummy 500', () => {
     state.phase = 'draw'
     state.drew = false
     state.current = 0
+    state.players[0]!.hand = [makeCard(0, 'C', '8', 0), makeCard(0, 'S', '8', 0), makeCard(0, 'D', 'K', 0)]
 
     const take = applyRummyMove(state, { t: 'takeDiscardDeep', fromIndex: 0 })
     expect(take.ok).toBe(true)

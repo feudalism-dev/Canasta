@@ -1,5 +1,5 @@
 import type { Card } from '../cards'
-import { canLayOff, classifyMeld } from './melds'
+import { canLayOff, classifyMeld, orderMeldCards } from './melds'
 import { deadwoodPoints } from './score'
 import type { RummyConfig, RummyMeld } from './types'
 import { isGinStyle } from './variants'
@@ -104,35 +104,38 @@ export function canKnockWithDiscard(
   return { ok: true, partition: part, gin: part.points === 0 }
 }
 
-/** Apply as many layoffs as possible from `hand` onto `melds` (greedy by points saved). */
+/** Lay off from `hand` onto `melds` so the least deadwood is left. Never breaks a meld at a loss. */
 export function autoLayoffs(
   hand: Card[],
   melds: RummyMeld[],
   config: RummyConfig,
 ): { hand: Card[]; melds: RummyMeld[]; laid: Card[] } {
-  let rest = [...hand]
-  const nextMelds = melds.map((m) => ({ ...m, cards: [...m.cards] }))
-  const laid: Card[] = []
-  let progressed = true
-  while (progressed) {
-    progressed = false
-    let best: { card: Card; meldIndex: number; save: number } | null = null
-    for (const card of rest) {
-      for (let mi = 0; mi < nextMelds.length; mi++) {
-        const m = nextMelds[mi]!
-        const err = canLayOff(m.cards, m.kind, [card], config)
-        if (err) continue
-        const save = deadwoodPoints(card, config)
-        if (!best || save > best.save) best = { card, meldIndex: mi, save }
-      }
-    }
-    if (best) {
-      const m = nextMelds[best.meldIndex]!
-      m.cards = [...m.cards, best.card]
-      rest = rest.filter((c) => c.id !== best!.card.id)
-      laid.push(best.card)
-      progressed = true
+  type Option = { hand: Card[]; melds: RummyMeld[]; laid: Card[] }
+  let best: Option = { hand: [...hand], melds: melds.map((m) => ({ ...m, cards: [...m.cards] })), laid: [] }
+  let bestPoints = bestPartition(hand, config).points
+  const seen = new Set<string>()
+
+  const visit = (at: Option) => {
+    for (const card of at.hand) {
+      at.melds.forEach((m, mi) => {
+        if (canLayOff(m.cards, m.kind, [card], config)) return
+        const next: Option = {
+          hand: at.hand.filter((c) => c.id !== card.id),
+          melds: at.melds.map((x, i) => (i === mi ? { ...x, cards: orderMeldCards(x.kind, [...x.cards, card]) } : x)),
+          laid: [...at.laid, card],
+        }
+        const key = next.melds.map((x) => x.cards.map((c) => c.id).sort().join(',')).join('|')
+        if (seen.has(key)) return
+        seen.add(key)
+        const points = bestPartition(next.hand, config).points
+        if (points < bestPoints) {
+          best = next
+          bestPoints = points
+        }
+        visit(next)
+      })
     }
   }
-  return { hand: rest, melds: nextMelds, laid }
+  visit(best)
+  return best
 }

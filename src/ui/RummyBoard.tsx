@@ -1,56 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { isRedSuit, type Card } from '../core/cards'
+import { classifyMeld, layoffTargets, orderMeldCards, usableDiscards } from '../core/rummy/melds'
+import { bestPartition, canKnockWithDiscard } from '../core/rummy/partition'
 import type { RummyMove, RummyState, RummyVariant } from '../core/rummy/types'
-import { createRummyMatch, dealNextRummyRound } from '../core/rummy/state'
-import { applyRummyMove } from '../core/rummy/rules'
-import { canKnockWithDiscard } from '../core/rummy/partition'
-import { layoffTargets, orderMeldCards } from '../core/rummy/melds'
+import { handDeadwood } from '../core/rummy/score'
 import { isGinStyle } from '../core/rummy/variants'
-import { pumpRummyBots } from '../ai/rummyBot'
 import { CardView } from './CardView'
-
-/** Keep prior display order; append newly drawn cards at the end. */
-function mergeHandOrder(prev: string[], handIds: string[]): string[] {
-  const live = new Set(handIds)
-  const kept = prev.filter((id) => live.has(id))
-  const keptSet = new Set(kept)
-  const added = handIds.filter((id) => !keptSet.has(id))
-  return [...kept, ...added]
-}
-
-function variantTitle(v: RummyVariant): string {
-  switch (v) {
-    case 'gin':
-      return 'Gin Rummy'
-    case 'oklahoma':
-      return 'Oklahoma Gin'
-    case 'rummy500':
-      return 'Rummy 500'
-    case 'kalooki':
-      return 'Kalooki'
-    default:
-      return 'Standard Rummy'
-  }
-}
-
-function variantTip(state: RummyState): string {
-  const v = state.config.variant
-  if (v === 'gin') {
-    return 'Keep melds in hand. Knock with ≤10 deadwood after discard (0 = Gin). Opponent may undercut. First to 100 (highest) wins.'
-  }
-  if (v === 'oklahoma') {
-    const km = state.config.knockMax ?? 10
-    const mult =
-      state.scoreMultThisHand > 1 ? ' Spade upcard doubles scores this hand.' : ''
-    return `Oklahoma: knock ≤ ${km} from the upcard (Ace = gin only). Play to 150 (highest).${mult}`
-  }
-  if (v === 'rummy500') {
-    return 'Meld scoring: +melds/−hand. Tap any discard to take it and everything above — you must meld or lay off that buried card. First to 500 (highest) wins.'
-  }
-  if (v === 'kalooki') {
-    return 'Open Kalooki: 2 decks + jokers (wild in melds). Black aces 15, jokers 50 — cannot discard jokers. Nine hands; lowest score wins.'
-  }
-  return 'Free-for-all. Meld 3+ or lay off onto table melds. Go out by emptying your hand. Stock is not reshuffled — if it runs out, the hand is a draw (0 points). Lowest score to 100 wins.'
-}
+import { cardLabel, meldLabel, rummyEvents, sortByRank, sortBySuit, turnSummary, type RummyEvent } from './rummyEvents'
+import { MELD_STEP, fitMelds } from './rummyFit'
+import { startRummySolo, type RummyLocalSession } from './rummyLocalSession'
+import { rummyHandResult, rummyMatchResult, tablePoints } from './rummyResults'
+import { playDealSfx, playSfx, playYourTurnBell, type SfxId } from './sfx'
+import { plain, signed } from './trickResults'
+import '../styles/trick.css'
+import '../styles/rummy.css'
 
 export type RummyBoardController = {
   state: RummyState
@@ -72,191 +35,292 @@ type Props = {
   playerCount?: number
 }
 
+type SortMode = 'suit' | 'rank' | 'melds' | 'mine'
+
+/** How long the winning play stays on the table before the result card. */
+const RESULT_HOLD_MS = 1700
+
+const TITLE: Record<RummyVariant, string> = {
+  standard: 'Standard Rummy',
+  gin: 'Gin Rummy',
+  oklahoma: 'Oklahoma Gin',
+  rummy500: 'Rummy 500',
+  kalooki: 'Kalooki',
+}
+
+const EVENT_SFX: Record<RummyEvent['kind'], SfxId> = {
+  draw: 'draw',
+  take: 'take-pile',
+  meld: 'meld',
+  layoff: 'meld',
+  discard: 'discard',
+  knock: 'go-out',
+  out: 'go-out',
+}
+
+function eventLine(e: RummyEvent, name: string, mine: boolean): string {
+  if (!mine) return `${name} ${e.text}`
+  return `You ${e.text.replace(/^has /, 'have ').replace(/^knocks /, 'knock ')}`
+}
+
+function useSize(): [(el: HTMLElement | null) => void, { w: number; h: number }] {
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  const watcher = useRef<ResizeObserver | null>(null)
+  const ref = useCallback((el: HTMLElement | null) => {
+    watcher.current?.disconnect()
+    watcher.current = null
+    if (!el) return
+    const read = () => {
+      const s = getComputedStyle(el)
+      const w = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
+      const h = el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
+    }
+    read()
+    watcher.current = new ResizeObserver(read)
+    watcher.current.observe(el)
+  }, [])
+  return [ref, size]
+}
+
+function Chips({ cards, meld }: { cards: Card[]; meld?: boolean }) {
+  return (
+    <span className={`rm-group${meld ? ' is-meld' : ''}`}>
+      {cards.map((c) => (
+        <i key={c.id} className={`rm-chip${isRedSuit(c.suit) ? ' is-red' : ''}`} style={{ fontStyle: 'normal' }}>
+          {cardLabel(c)}
+        </i>
+      ))}
+    </span>
+  )
+}
+
 export function RummyBoard({ yourName, variant, onExit, controller, playerCount = 2 }: Props) {
-  const [tick, setTick] = useState(0)
-  const [fallback, setFallback] = useState<RummyState | null>(null)
+  const [, setTick] = useState(0)
+  const [solo, setSolo] = useState<RummyLocalSession | null>(null)
   const [selected, setSelected] = useState<string[]>([])
+  const [pick, setPick] = useState<number | null>(null)
   const [err, setErr] = useState('')
-  const [aiThinking, setAiThinking] = useState(false)
+  const [sortMode, setSortMode] = useState<SortMode>(isGinStyle(variant) ? 'melds' : 'suit')
   const [handOrder, setHandOrder] = useState<string[]>([])
   const [dragOverId, setDragOverId] = useState<string | null>(null)
+  const [flash, setFlash] = useState<RummyEvent | null>(null)
+  const [turns, setTurns] = useState<Record<number, RummyEvent[]>>({})
+  const [drawn, setDrawn] = useState<string[]>([])
+  const [resultsOpen, setResultsOpen] = useState(false)
   const dragFromId = useRef<string | null>(null)
   const dragged = useRef(false)
+  const prevState = useRef<RummyState | null>(null)
+  const belled = useRef('')
+  const [rootRef, rootSize] = useSize()
+  const [feltRef, feltSize] = useSize()
+  const [meldRef, meldSize] = useSize()
 
   useEffect(() => {
-    if (!controller?.onChange) return
-    return controller.onChange(() => setTick((t) => t + 1))
-  }, [controller])
+    if (controller) return
+    const session = startRummySolo(yourName, playerCount, variant)
+    setSolo(session)
+    return () => {
+      session.destroy()
+      setSolo(null)
+    }
+  }, [Boolean(controller), yourName, variant, playerCount]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const ctrl: RummyBoardController | null = controller ?? solo
   useEffect(() => {
-    if (controller) {
-      setFallback(null)
+    if (!ctrl?.onChange) return
+    return ctrl.onChange(() => setTick((t) => t + 1))
+  }, [ctrl])
+
+  const state = ctrl?.state ?? null
+  const localIndex = ctrl?.localIndex ?? 0
+  const you = state?.players[localIndex]
+  const game = state?.config.variant ?? variant
+  const gin = isGinStyle(game)
+  const deep = Boolean(state?.config.deepDiscard)
+  const over = state?.phase === 'roundEnd' || state?.phase === 'matchEnd'
+  const yourTurn = Boolean(state && you && !over && state.current === localIndex)
+  const drawing = yourTurn && !state!.drew
+  const acting = yourTurn && state!.drew
+
+  // Work out what just happened from the change in the table
+  useLayoutEffect(() => {
+    if (!state) return
+    const prev = prevState.current
+    if (prev === state) return
+    prevState.current = state
+    setErr('')
+    setPick(null)
+    const held = new Set(state.players[localIndex]?.hand.map((c) => c.id))
+    setSelected((ids) => ids.filter((id) => held.has(id)))
+    if (!prev || prev.round !== state.round || (state.round === 1 && prev.phase === 'matchEnd')) {
+      setFlash(null)
+      setTurns({})
+      setDrawn([])
       return
     }
-    const seats = isGinStyle(variant) ? 2 : playerCount
-    const names = [yourName || 'You']
-    const computers = [false]
-    for (let i = 1; i < seats; i++) {
-      names.push(`Computer ${i}`)
-      computers.push(true)
+    const events = rummyEvents(prev, state)
+    if (!events.length) return
+    const last = events[events.length - 1]!
+    setFlash(last)
+    playSfx(EVENT_SFX[last.kind])
+    const fresh = events[0]!.kind === 'draw' || events[0]!.kind === 'take'
+    setTurns((t) => ({
+      ...t,
+      [last.player]: [...(fresh ? [] : (t[last.player] ?? [])), ...events],
+    }))
+    if (last.player !== localIndex || state.current !== localIndex) setDrawn([])
+    else if (fresh) {
+      const before = new Set(prev.players[localIndex]!.hand.map((c) => c.id))
+      setDrawn(state.players[localIndex]!.hand.filter((c) => !before.has(c.id)).map((c) => c.id))
     }
-    let cancelled = false
-    let cur = createRummyMatch(names, computers, variant)
-    setFallback(cur)
-    const pump = async () => {
-      setAiThinking(true)
-      cur = await pumpRummyBots(cur, {
-        isCancelled: () => cancelled,
-        onThinking: setAiThinking,
-        onStep: (next) => {
-          cur = next
-          if (!cancelled) setFallback(next)
-        },
-      })
-      if (!cancelled) {
-        setFallback(cur)
-        setAiThinking(false)
-      }
-    }
-    void pump()
-    return () => {
-      cancelled = true
-    }
-  }, [controller, yourName, variant, playerCount])
+  }, [state, localIndex])
 
-  void tick
-  const state = controller?.state ?? fallback
-  const localIndex = controller?.localIndex ?? 0
-  const thinking = controller?.aiThinking ?? aiThinking
-  const you = state?.players[localIndex]
-  const ginStyle = isGinStyle(state?.config.variant ?? variant)
-  const deepDiscard = Boolean(state?.config.deepDiscard)
-  const yourTurn = Boolean(
-    state &&
-      you &&
-      state.current === localIndex &&
-      state.phase !== 'roundEnd' &&
-      state.phase !== 'matchEnd',
+  // Let the last play be seen before the result covers it
+  const watchedPlay = useRef(false)
+  useLayoutEffect(() => {
+    if (!over) {
+      watchedPlay.current = Boolean(state)
+      setResultsOpen(false)
+      return
+    }
+    const t = window.setTimeout(
+      () => {
+        setResultsOpen(true)
+        playSfx('round-end')
+      },
+      watchedPlay.current ? RESULT_HOLD_MS : 0,
+    )
+    return () => window.clearTimeout(t)
+  }, [over, Boolean(state)]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!err) return
+    const t = window.setTimeout(() => setErr(''), 2600)
+    return () => window.clearTimeout(t)
+  }, [err])
+
+  useEffect(() => {
+    if (!drawing || !state) return
+    const key = `${state.round}:${state.log.length}`
+    if (belled.current === key) return
+    belled.current = key
+    playYourTurnBell()
+  }, [drawing, state])
+
+  // Hand order: keep it sorted between turns, but leave a new card at the end while you decide
+  const handCards = useMemo(() => {
+    if (!you) return []
+    return gin && over ? [...you.melds.flatMap((m) => m.cards), ...you.hand] : you.hand
+  }, [you, gin, over])
+  const config = state?.config
+  useLayoutEffect(() => {
+    setHandOrder((prev) => {
+      const ids = handCards.map((c) => c.id)
+      if (acting || sortMode === 'mine') {
+        const live = new Set(ids)
+        const kept = prev.filter((id) => live.has(id))
+        const have = new Set(kept)
+        return [...kept, ...ids.filter((id) => !have.has(id))]
+      }
+      return sortHand(handCards, sortMode, config).map((c) => c.id)
+    })
+  }, [handCards, acting, sortMode, config])
+
+  const hand = useMemo(() => {
+    const byId = new Map(handCards.map((c) => [c.id, c]))
+    return handOrder.map((id) => byId.get(id)).filter((c): c is Card => Boolean(c))
+  }, [handOrder, handCards])
+
+  const picked = useMemo(() => (you ? you.hand.filter((c) => selected.includes(c.id)) : []), [you, selected])
+  const only = picked.length === 1 ? picked[0]! : null
+  const must = state?.mustUseCardId ? you?.hand.find((c) => c.id === state.mustUseCardId) : undefined
+
+  const lit = useMemo(() => (state && drawing && deep ? usableDiscards(state) : []), [state, drawing, deep])
+  const targets = useMemo(
+    () => (state && acting && !gin && picked.length ? layoffTargets(state.players, picked, state.config) : []),
+    [state, acting, gin, picked],
   )
-  const roundOver = state?.phase === 'roundEnd'
-  const matchOver = state?.phase === 'matchEnd'
+  const kind = state && acting && !gin && picked.length >= 3 ? classifyMeld(picked, state.config) : null
+  const includesMust = !must || selected.includes(must.id)
 
-  const knockInfo =
-    state && you && ginStyle && yourTurn && state.drew && selected.length === 1
-      ? canKnockWithDiscard(you.hand, selected[0]!, state.config)
-      : null
+  const knocks = useMemo(() => {
+    if (!state || !you || !gin || !acting) return []
+    return you.hand.filter((c) => canKnockWithDiscard(you.hand, c.id, state.config).ok)
+  }, [state, you, gin, acting])
+  const knock = state && you && gin && acting && only ? canKnockWithDiscard(you.hand, only.id, state.config) : null
 
-  const selectedCards =
-    state && you ? you.hand.filter((c) => selected.includes(c.id)) : []
-  const layTargets =
-    !ginStyle && state && yourTurn && state.drew && selectedCards.length > 0
-      ? layoffTargets(state.players, selectedCards, state.config)
-      : []
+  // Gin: what the hand is worth, assuming the selected card is thrown
+  const split = useMemo(() => {
+    if (!state || !you || !gin || over) return null
+    const kept = acting && only ? you.hand.filter((c) => c.id !== only.id) : you.hand
+    return bestPartition(kept, state.config)
+  }, [state, you, gin, over, acting, only])
+  const melded = new Set(split?.melds.flatMap((m) => m.cards.map((c) => c.id)) ?? [])
 
-  const actingName = state?.players[state.current]?.name ?? 'Someone'
-  const turnBanner = useMemo(() => {
-    if (!state || !you || roundOver || matchOver) return null
-    if (thinking) return { kind: 'wait' as const, text: 'Computers are thinking…' }
-    if (yourTurn) return { kind: 'you' as const, text: 'Your turn' }
-    return { kind: 'other' as const, text: `${actingName}'s turn` }
-  }, [state, you, roundOver, matchOver, thinking, yourTurn, actingName])
-
-  const status = useMemo(() => {
-    if (!state || !you) return 'Dealing…'
-    if (matchOver) {
-      const winner = state.players.find((p) => p.id === state.winnerId)
-      const how = state.config.scoreAscending ? 'lowest score' : 'highest score'
-      return `Match over — ${winner?.name ?? how} wins`
-    }
-    if (roundOver) {
-      return state.lastHandNote
-        ? `${state.lastHandNote} Deal next hand when ready.`
-        : 'Hand over — Deal next hand when ready.'
-    }
-    if (thinking) return 'Waiting for computers…'
-    if (!yourTurn) return `Wait — ${actingName} is playing`
-    if (state.phase === 'draw') {
-      if (ginStyle && state.stock.length <= 2) {
-        return 'Stock closed — take discard, or tap Stock to end the hand (draw)'
-      }
-      if (state.stock.length === 0) {
-        return 'Stock empty — take discard, or tap Stock to call the hand a draw'
-      }
-      if (deepDiscard) {
-        return 'Draw: tap Stock, or tap any discard card (take it + all above)'
-      }
-      return 'Draw: tap Stock or the discard pile'
-    }
-    if (state.mustUseCardId) {
-      return 'Meld or lay off the card you took from the discard pile'
-    }
-    if (ginStyle) {
-      const km = state.config.knockMax ?? 10
-      return `Discard one card — or Knock if deadwood ≤ ${km} (Gin = 0)`
-    }
-    if (selected.length && layTargets.length) {
-      return 'Tap a highlighted meld to lay off, or use Lay off'
-    }
-    if (you.hand.length <= 1 && state.drew) {
-      return 'Lay off onto a meld or discard your last card to go out'
-    }
-    return 'Meld (3+) or lay off · then discard one to end your turn'
-  }, [
-    state,
-    you,
-    yourTurn,
-    roundOver,
-    matchOver,
-    thinking,
-    ginStyle,
-    deepDiscard,
-    selected.length,
-    layTargets.length,
-    actingName,
-  ])
+  if (!state || !you || !ctrl) {
+    return (
+      <div className="tk-root rm-root">
+        <p className="tk-banner">Dealing…</p>
+      </div>
+    )
+  }
 
   const play = (move: RummyMove) => {
-    if (controller) {
-      const res = controller.submit(move)
-      if (!res.ok) setErr(res.error)
-      else {
-        setErr('')
-        setSelected([])
-      }
-      return
+    const res = ctrl.submit(move)
+    if (!res.ok) setErr(res.error)
+    else {
+      setErr('')
+      setSelected([])
+      setPick(null)
     }
-    if (!state) return
-    const res = applyRummyMove(state, move)
-    if (!res.ok) {
-      setErr(res.error)
-      return
-    }
-    setErr('')
-    setSelected([])
-    let next = res.state
-    setFallback(next)
-    void (async () => {
-      setAiThinking(true)
-      next = await pumpRummyBots(next, {
-        isCancelled: () => false,
-        onThinking: setAiThinking,
-        onStep: (s) => setFallback(s),
-      })
-      setFallback(next)
-      setAiThinking(false)
-    })()
   }
+
+  const n = state.players.length
+  const topDiscard = state.discard[state.discard.length - 1]
+  const onlyJokers = you.hand.every((c) => c.rank === 'JOKER')
+  const jokerStuck = game === 'kalooki' && only?.rank === 'JOKER' && !onlyJokers
+  const canDiscard = Boolean(acting && only && !must && !jokerStuck)
+  const canMeld = Boolean(kind && includesMust)
+  const canLay = targets.length > 0 && includesMust
+  const takeCount = pick == null ? 0 : state.discard.length - pick
+
+  const tapFan = (i: number) => {
+    if (!drawing) return
+    if (!lit[i]) {
+      setPick(null)
+      setErr(`You can't use the ${cardLabel(state.discard[i]!)} this turn`)
+      return
+    }
+    // Taking a stack is hard to undo, so ask for a second tap
+    if (i === state.discard.length - 1 || pick === i) play({ t: 'takeDiscardDeep', fromIndex: i })
+    else {
+      setErr('')
+      setPick(i)
+    }
+  }
+
+  const tapDiscard = () => {
+    if (drawing && topDiscard) play({ t: 'takeDiscard' })
+    else if (canDiscard) play({ t: 'discard', cardId: only!.id })
+  }
+
+  const layOff = (seat: number, meldId: string) =>
+    play({ t: 'layoff', meldOwnerSeat: seat, meldId, cardIds: selected })
 
   const toggle = (id: string) => {
     if (dragged.current) {
       dragged.current = false
       return
     }
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+    if (over) return
+    setErr('')
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : gin ? [id] : [...prev, id]))
   }
 
-  const moveCardInHand = (fromId: string, toId: string) => {
+  const moveCard = (fromId: string, toId: string) => {
     if (fromId === toId) return
+    setSortMode('mine')
     setHandOrder((prev) => {
       const from = prev.indexOf(fromId)
       const to = prev.indexOf(toId)
@@ -268,378 +332,496 @@ export function RummyBoard({ yourName, variant, onExit, controller, playerCount 
     })
   }
 
-  if (!state || !you) {
-    return (
-      <div className="shell-game rummy-board">
-        <p className="muted">Dealing…</p>
+  const nextSort: SortMode = gin ? (sortMode === 'melds' ? 'suit' : 'melds') : sortMode === 'suit' ? 'rank' : 'suit'
+  const applySort = () => {
+    setSortMode(nextSort)
+    setHandOrder(sortHand(handCards, nextSort, state.config).map((c) => c.id))
+  }
+
+  const currentName = state.players[state.current]?.name ?? 'Someone'
+  const prompt = (): string => {
+    if (over) {
+      if (flash && (flash.kind === 'out' || flash.kind === 'knock')) {
+        return eventLine(flash, state.players[flash.player]!.name, flash.player === localIndex)
+      }
+      return 'The stock ran out'
+    }
+    if (!yourTurn) {
+      // Keep the last player's discard readable while the next one thinks; the gold tile shows whose turn it is
+      return flash && flash.player !== localIndex
+        ? eventLine(flash, state.players[flash.player]!.name, false)
+        : `${currentName}'s turn`
+    }
+    if (drawing) {
+      if (deep) {
+        if (pick != null) return `Take ${takeCount} cards. You must use the ${cardLabel(state.discard[pick]!)}`
+        return lit.some(Boolean) ? 'Your turn. Draw, or take from a lit discard' : 'Your turn. Draw from the stock'
+      }
+      return topDiscard ? `Your turn. Draw, or take the ${cardLabel(topDiscard)}` : 'Your turn. Draw from the stock'
+    }
+    if (gin) {
+      if (knock?.ok) return knock.gin ? 'That gives you gin!' : `Knock with ${knock.partition.points}, or discard and play on`
+      if (only) return `Discard the ${cardLabel(only)} to end your turn`
+      return knocks.length ? 'You can knock. Choose a card to discard' : 'Choose a card to discard'
+    }
+    if (must && !includesMust) return `Meld or lay off the ${cardLabel(must)} you took`
+    if (canMeld) return `Meld ${meldLabel(kind!, picked)}`
+    if (canLay) return targets.length > 1 ? 'Tap a green meld to lay off' : 'Lay off on the green meld'
+    if (jokerStuck) return "Jokers can't be discarded"
+    if (picked.length >= 3) return "Those cards aren't a set or a run"
+    if (picked.length === 2 || (must && picked.length)) return 'Add cards to make a set or a run'
+    if (only) return you.hand.length === 1 ? `Discard the ${cardLabel(only)} to go out` : `Discard the ${cardLabel(only)} to end your turn`
+    return you.hand.length === 1 ? 'Discard your last card to go out' : 'Meld, lay off, or choose a card to discard'
+  }
+  const wonHand = over && flash && (flash.kind === 'out' || flash.kind === 'knock')
+  const tone = err
+    ? ' is-error'
+    : wonHand
+      ? flash.player === localIndex
+        ? ' is-ours'
+        : ' is-theirs'
+      : over
+        ? ' is-even'
+        : yourTurn
+          ? ' is-turn'
+          : ''
+
+  const fresh = new Set(flash && !over && flash.player !== localIndex ? flash.cards.map((c) => c.id) : [])
+
+  const stockPile = (
+    <button
+      type="button"
+      className={`rm-pile${drawing ? ' is-open' : ''}`}
+      disabled={!drawing}
+      onClick={() => play({ t: 'drawStock' })}
+      aria-label={`Stock, ${state.stock.length} cards`}
+    >
+      <span className="rm-label">
+        Stock <b>{state.stock.length}</b>
+      </span>
+      <CardView facedown size="lg" />
+    </button>
+  )
+
+  const discardPile = (
+    <button
+      type="button"
+      className={`rm-pile${(drawing && topDiscard) || canDiscard ? ' is-open' : ''}`}
+      disabled={!((drawing && topDiscard) || canDiscard)}
+      onClick={tapDiscard}
+      aria-label={topDiscard ? `Discard pile, ${cardLabel(topDiscard)} on top` : 'Discard pile, empty'}
+    >
+      <span className="rm-label">Discard</span>
+      {topDiscard ? (
+        <span key={topDiscard.id} className="rm-top">
+          <CardView card={topDiscard} size="lg" />
+        </span>
+      ) : (
+        <span className="rm-empty">Empty</span>
+      )}
+    </button>
+  )
+
+  const fan = (
+    <div className="rm-fan">
+      <span className="rm-label">
+        Discards <b>{state.discard.length}</b>
+        {drawing && lit.some(Boolean) ? ' · taking one takes every card to its right' : ''}
+      </span>
+      <div className="rm-fan-row" style={{ '--n': Math.max(2, state.discard.length) } as CSSProperties}>
+        {state.discard.length ? (
+          state.discard.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`rm-fan-card${drawing ? (lit[i] ? ' is-open' : ' is-off') : ''}${pick != null && i >= pick ? ' is-taking' : ''}`}
+              disabled={!drawing}
+              onClick={() => tapFan(i)}
+              aria-label={`Discard ${cardLabel(c)}`}
+            >
+              <CardView card={c} size="lg" />
+            </button>
+          ))
+        ) : (
+          <span className="rm-empty">Empty</span>
+        )}
       </div>
+    </div>
+  )
+
+  const order = state.players.map((_, i) => (localIndex + i) % n)
+  const melds = order.flatMap((i) => state.players[i]!.melds.map((m) => ({ m, i, owner: state.players[i]! })))
+  const u = Math.min(rootSize.w, rootSize.h) / 100
+  const packed = deep && melds.length > 6
+  const caption = Math.max(u, 7) * (packed ? 2.4 : 2.7)
+  const gap = u * (packed ? 0.8 : 1.3)
+  const pad = u * 0.6
+  const meldCard = fitMelds(
+    melds.map(({ m }) => m.cards.length),
+    meldSize,
+    { max: 13 * u, min: 24, caption, gap, pad },
+  )
+
+  const meldArea = (
+    <div
+      ref={meldRef}
+      className="rm-melds"
+      style={
+        {
+          '--cw': `${meldCard}px`,
+          '--cap': `${caption}px`,
+          '--gap': `${gap}px`,
+          '--pad': `${pad}px`,
+          '--step': MELD_STEP,
+        } as CSSProperties
+      }
+    >
+      {melds.length === 0 ? (
+        <p className="rm-none">
+          <strong>No melds yet</strong>
+          <span>Three or more of a kind, or a run in one suit</span>
+        </p>
+      ) : (
+        melds.map(({ m, i, owner }) => {
+          const target = canLay && targets.some((t) => t.seat === owner.seat && t.meldId === m.id)
+          return (
+            <button
+              key={`${owner.id}-${m.id}`}
+              type="button"
+              className={`rm-meld${target ? ' is-target' : ''}${i === localIndex ? ' is-yours' : ''}`}
+              style={{ '--n': m.cards.length } as CSSProperties}
+              disabled={!target}
+              onClick={() => layOff(owner.seat, m.id)}
+              aria-label={`${i === localIndex ? 'Your' : `${owner.name}'s`} ${m.kind}: ${m.cards.map(cardLabel).join(' ')}`}
+            >
+              <small>{target ? 'Lay off' : i === localIndex ? 'You' : owner.name}</small>
+              <span className="rm-row">
+                {orderMeldCards(m.kind, m.cards).map((c) => (
+                  <CardView key={c.id} card={c} size="lg" legal={fresh.has(c.id)} />
+                ))}
+              </span>
+            </button>
+          )
+        })
+      )}
+    </div>
+  )
+
+  const opponent = state.players.find((_, i) => i !== localIndex)!
+  const limit = state.config.knockMax ?? 10
+  const ginTable = (
+    <>
+      <div className="rm-backs">
+        <span className="rm-row">
+          {(over ? [...opponent.melds.flatMap((m) => m.cards), ...opponent.hand] : opponent.hand).map((c) => (
+            <CardView key={c.id} facedown size="lg" />
+          ))}
+        </span>
+      </div>
+      <div className="rm-gin">
+        <div className="rm-info">
+          <span>{limit === 0 ? 'This hand' : 'Knock at'}</span>
+          <b>{limit === 0 ? 'Gin' : limit}</b>
+          <small>{limit === 0 ? 'only, no knocking' : 'or less'}</small>
+          {state.scoreMultThisHand > 1 ? <em>Double score</em> : null}
+        </div>
+        {stockPile}
+        {discardPile}
+        <div className={`rm-info${split && split.points <= limit ? ' is-ready' : ''}`}>
+          <span>Your deadwood</span>
+          <b>{split?.points ?? handDeadwood(you.hand, state.config)}</b>
+          <small>{acting ? (only ? `without the ${cardLabel(only)}` : 'before you discard') : 'cards not in a meld'}</small>
+        </div>
+      </div>
+    </>
+  )
+
+  const goal =
+    state.config.handsPerMatch != null
+      ? 'Lowest score wins'
+      : state.config.scoreAscending
+        ? `Ends at ${state.config.playTo}, lowest score wins`
+        : `First to ${state.config.playTo} wins`
+
+  const dock = () => {
+    const sortLabel = { suit: 'Sort by suit', rank: 'Sort by rank', melds: 'Group melds', mine: '' }[nextSort]
+    const sort = (
+      <button type="button" className="tk-btn rm-sort" onClick={applySort}>
+        {sortLabel}
+      </button>
+    )
+    if (drawing) {
+      return (
+        <>
+          {sort}
+          {pick != null ? (
+            <button type="button" className="tk-btn is-primary" onClick={() => tapFan(pick)}>
+              Take {takeCount} cards
+            </button>
+          ) : !deep ? (
+            <button type="button" className="tk-btn" disabled={!topDiscard} onClick={tapDiscard}>
+              {topDiscard ? `Take ${cardLabel(topDiscard)}` : 'No discard'}
+            </button>
+          ) : null}
+          <button type="button" className={`tk-btn${pick == null ? ' is-primary' : ''}`} onClick={() => play({ t: 'drawStock' })}>
+            Draw a card
+          </button>
+        </>
+      )
+    }
+    const discardBtn = (primary: boolean) => (
+      <button
+        type="button"
+        className={`tk-btn${primary && canDiscard ? ' is-primary' : ''}`}
+        disabled={!canDiscard}
+        onClick={() => play({ t: 'discard', cardId: only!.id })}
+      >
+        {canDiscard ? `Discard ${cardLabel(only!)}` : 'Discard'}
+      </button>
+    )
+    if (gin) {
+      return (
+        <>
+          {sort}
+          <button
+            type="button"
+            className={`tk-btn${knock?.ok ? ' is-primary' : ''}`}
+            disabled={!knock?.ok}
+            onClick={() => play({ t: 'knock', cardId: only!.id })}
+          >
+            {knock?.ok ? (knock.gin ? 'Gin!' : `Knock with ${knock.partition.points}`) : limit === 0 ? 'Gin' : 'Knock'}
+          </button>
+          {discardBtn(!knock?.ok)}
+        </>
+      )
+    }
+    return (
+      <>
+        {sort}
+        <button
+          type="button"
+          className={`tk-btn${canMeld ? ' is-primary' : ''}`}
+          disabled={!canMeld}
+          onClick={() => play({ t: 'meld', cardIds: selected })}
+        >
+          {canMeld ? `Meld ${kind}` : 'Meld'}
+        </button>
+        <button
+          type="button"
+          className={`tk-btn${canLay && !canMeld && targets.length === 1 ? ' is-primary' : ''}`}
+          disabled={!canLay || targets.length > 1}
+          onClick={() => layOff(targets[0]!.seat, targets[0]!.meldId)}
+        >
+          {canLay && only ? `Lay off ${cardLabel(only)}` : 'Lay off'}
+        </button>
+        {discardBtn(!canLay)}
+      </>
     )
   }
 
-  const topDiscard = state.discard[state.discard.length - 1]
-  const title = variantTitle(state.config.variant)
-  const playTo = state.config.playTo
-  const handsCap = state.config.handsPerMatch
-  const scoreGoal =
-    handsCap != null
-      ? `${handsCap} hands (${state.config.scoreAscending ? 'lowest' : 'highest'} wins)`
-      : playTo != null
-        ? `First to ${playTo} (${state.config.scoreAscending ? 'lowest' : 'highest'} wins)`
-        : null
-  const ranked = [...state.players].sort((a, b) =>
-    state.config.scoreAscending ? a.score - b.score : b.score - a.score,
-  )
-  const leaderId = ranked[0]?.id
-  const handScoreById = new Map((state.lastHandScores ?? []).map((l) => [l.playerId, l]))
-
-  const currentId = state.players[state.current]?.id
-  const handIdsKey = you.hand.map((c) => c.id).join('|')
-  useEffect(() => {
-    setHandOrder((prev) => mergeHandOrder(prev, handIdsKey ? handIdsKey.split('|') : []))
-  }, [handIdsKey])
-
-  const handById = useMemo(() => new Map(you.hand.map((c) => [c.id, c])), [handIdsKey, you.hand])
-  const orderedHand = useMemo(
-    () => handOrder.map((id) => handById.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c)),
-    [handOrder, handById],
-  )
-
-  const formatDelta = (delta: number) => {
-    if (delta > 0) return `+${delta} this hand`
-    if (delta < 0) return `${delta} this hand`
-    return '0 this hand'
-  }
-
-  return (
-    <div className={`shell-game rummy-board${yourTurn ? ' is-your-turn' : ''}`}>
-      <header className="rummy-head">
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
-        <div>
-          <h2>
-            {title} · {state.players.length} players
-          </h2>
-          <p className="muted">
-            Hand {state.round}
-            {handsCap != null ? ` / ${handsCap}` : ''} · Stock {state.stock.length}
-            {ginStyle ? ` · knock ≤ ${state.config.knockMax ?? 10}` : ''}
-            {state.scoreMultThisHand > 1 ? ' · ×2 spades' : ''}
-            {scoreGoal ? ` · ${scoreGoal}` : ''}
+  const results = () => {
+    const res = rummyHandResult(state, localIndex)
+    const match = state.phase === 'matchEnd' ? rummyMatchResult(state, localIndex) : null
+    const good = match ? (match.won ? 'good' : 'bad') : res.tone
+    const cap = state.config.handsPerMatch
+    return (
+      <div className="tk-over" role="dialog" aria-label={match ? 'Match result' : 'Hand result'}>
+        <div className={`tk-card is-${good}`}>
+          <p className="tk-kicker">
+            {match ? `${TITLE[game]} · final score` : `Hand ${state.round}${cap ? ` of ${cap}` : ''} result`}
           </p>
-          <p className="rummy-tip">{variantTip(state)}</p>
-        </div>
-      </header>
-
-      {turnBanner ? (
-        <div
-          className={`rummy-turn-banner is-${turnBanner.kind}`}
-          role="status"
-          aria-live="polite"
-        >
-          <strong>{turnBanner.text}</strong>
-          <span>{status}</span>
-        </div>
-      ) : (
-        <p className="muted">{status}</p>
-      )}
-
-      {err ? <p className="error">{err}</p> : null}
-
-      <div className="rummy-scoreboard" aria-label="Match scores">
-        {state.players.map((p, pi) => {
-          const line = handScoreById.get(p.id)
-          const isLeader = p.id === leaderId
-          const isWinner = matchOver && p.id === state.winnerId
-          const isTheirTurn = !roundOver && !matchOver && p.id === currentId
-          return (
-            <div
-              key={p.id}
-              className={`rummy-score-card${isLeader ? ' is-leader' : ''}${isWinner ? ' is-winner' : ''}${isTheirTurn ? ' is-turn' : ''}`}
-            >
-              <span className="rummy-score-name">
-                {p.name}
-                {pi === localIndex ? ' (you)' : ''}
-                {isWinner ? ' — wins' : isLeader && !matchOver ? ' · lead' : ''}
-              </span>
-              <span className="rummy-score-total">{p.score}</span>
-              {roundOver || matchOver ? (
-                <span className="rummy-score-delta">
-                  {line ? formatDelta(line.delta) : '—'}
+          <h2>{match ? match.headline : res.headline}</h2>
+          <p className="tk-why">{match ? match.detail : res.detail}</p>
+          <ol className={res.rows.length > 2 ? 'is-many' : ''}>
+            {res.rows.map((r) => (
+              <li key={r.key} className={r.ours ? 'is-ours' : ''}>
+                <span className="tk-who">
+                  <strong>
+                    {r.name}
+                    {match && r.key === state.winnerId ? <em>Winner</em> : null}
+                  </strong>
+                  <small>{r.detail}</small>
                 </span>
-              ) : (
-                <span className={`rummy-score-delta${isTheirTurn ? ' is-turn-label' : ' muted'}`}>
-                  {isTheirTurn
-                    ? pi === localIndex
-                      ? 'YOUR TURN'
-                      : 'THEIR TURN'
-                    : `${p.hand.length} cards`}
+                <span
+                  className={`tk-delta${r.delta === 0 ? '' : r.delta < 0 || state.config.scoreAscending ? ' is-down' : ' is-up'}`}
+                >
+                  <b>{signed(r.delta)}</b>
+                  <small>this hand</small>
                 </span>
-              )}
-            </div>
-          )
-        })}
-      </div>
-
-      {roundOver || matchOver ? (
-        <div className="rummy-hand-end">
-          <p className="rummy-hand-end-note">
-            {matchOver
-              ? `Match over — ${state.players.find((p) => p.id === state.winnerId)?.name ?? 'winner'} wins.`
-              : state.lastHandNote ?? 'Hand over.'}
-          </p>
-          <div className="rummy-actions">
-            {roundOver ? (
+                <span className="tk-sum">
+                  <b>{plain(r.total)}</b>
+                  <small>total</small>
+                </span>
+                {r.left.length || r.melds.length ? (
+                  <span className="rm-chips">
+                    {r.melds.map((m) => (
+                      <Chips key={m.id} cards={m.cards} meld />
+                    ))}
+                    {r.left.length ? <Chips cards={sortBySuit(r.left)} /> : null}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+          {match ? null : (
+            <p className="tk-target">
+              {cap
+                ? `${cap - state.round} ${cap - state.round === 1 ? 'hand' : 'hands'} to go. Lowest total wins.`
+                : state.config.scoreAscending
+                  ? `The match ends when someone reaches ${state.config.playTo}. Lowest score wins.`
+                  : `First to ${state.config.playTo} wins the match.`}
+            </p>
+          )}
+          <div className="tk-choices">
+            {match ? (
+              <>
+                {ctrl.newMatch ? (
+                  <button
+                    type="button"
+                    className="tk-btn is-primary"
+                    onClick={() => {
+                      playDealSfx()
+                      ctrl.newMatch!()
+                    }}
+                  >
+                    New match
+                  </button>
+                ) : null}
+                <button type="button" className={`tk-btn${ctrl.newMatch ? '' : ' is-primary'}`} onClick={onExit}>
+                  Back to menu
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                className="btn primary"
+                className="tk-btn is-primary"
                 onClick={() => {
-                  if (controller) controller.nextHand()
-                  else setFallback(dealNextRummyRound(state))
+                  playDealSfx()
+                  ctrl.nextHand()
                 }}
               >
                 Deal next hand
               </button>
-            ) : null}
-            <button
-              type="button"
-              className={matchOver ? 'btn primary' : 'btn secondary'}
-              onClick={() => {
-                if (controller?.newMatch) controller.newMatch()
-                else if (!controller) {
-                  const names = state.players.map((p) => p.name)
-                  const computers = state.players.map((p) => p.isComputer)
-                  setFallback(createRummyMatch(names, computers, variant))
-                }
-              }}
-            >
-              New match
-            </button>
-            <button type="button" className="btn ghost" onClick={onExit}>
-              Leave table
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="rummy-piles">
-        <button
-          type="button"
-          className="rummy-pile"
-          disabled={!yourTurn || state.drew}
-          onClick={() => play({ t: 'drawStock' })}
-        >
-          <span className="pile-label">Stock · {state.stock.length}</span>
-          <CardView facedown size="lg" />
-        </button>
-        {deepDiscard ? (
-          <div className="rummy-discard-fan">
-            <span className="pile-label">
-              Discard · tap a card to take it + all above
-            </span>
-            {state.discard.length === 0 ? (
-              <div className="pile-empty">Empty</div>
-            ) : (
-              <div className="rummy-discard-row">
-                {state.discard.map((c, i) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className="rummy-discard-card"
-                    disabled={!yourTurn || state.drew}
-                    title="Take this card and every card above it"
-                    onClick={() => play({ t: 'takeDiscardDeep', fromIndex: i })}
-                  >
-                    <CardView card={c} size={i === state.discard.length - 1 ? 'lg' : 'sm'} />
-                  </button>
-                ))}
-              </div>
             )}
           </div>
-        ) : (
-          <button
-            type="button"
-            className="rummy-pile"
-            disabled={!yourTurn || state.drew || !topDiscard}
-            onClick={() => play({ t: 'takeDiscard' })}
-          >
-            <span className="pile-label">Discard</span>
-            {topDiscard ? <CardView card={topDiscard} size="lg" /> : <div className="pile-empty">Empty</div>}
-          </button>
-        )}
+        </div>
       </div>
+    )
+  }
 
-      <div className="rummy-melds">
-        {state.players.flatMap((pl) =>
-          pl.melds.map((m) => {
-            const canLay = layTargets.some((t) => t.seat === pl.seat && t.meldId === m.id)
-            return (
-              <button
-                key={`${pl.id}-${m.id}`}
-                type="button"
-                className={`rummy-meld${canLay ? ' layoff-target' : ''}`}
-                disabled={!canLay}
-                title={canLay ? 'Lay off selected card(s) here' : undefined}
-                onClick={() => {
-                  if (!canLay) return
-                  play({
-                    t: 'layoff',
-                    meldOwnerSeat: pl.seat,
-                    meldId: m.id,
-                    cardIds: selected,
-                  })
-                }}
-              >
-                <span className="muted tiny">
-                  {pl.name}: {m.kind}
-                  {canLay ? ' · tap to lay off' : ''}
-                </span>
-                <div className="rummy-card-row">
-                  {orderMeldCards(m.kind, m.cards).map((c) => (
-                    <CardView key={c.id} card={c} size="sm" />
-                  ))}
-                </div>
-              </button>
-            )
-          }),
-        )}
-      </div>
+  return (
+    <div ref={rootRef} className={`tk-root rm-root is-${game}`}>
+      <header className={`rm-players${n > 2 ? ' is-crowded' : ''}`} style={{ '--n': n } as CSSProperties}>
+        {order.map((i) => {
+          const p = state.players[i]!
+          const turn = !over && state.current === i
+          const held = p.hand.length + (gin ? p.melds.reduce((sum, m) => sum + m.cards.length, 0) : 0)
+          return (
+            <div key={p.id} className={`rm-player${turn ? ' is-turn' : ''}${i === localIndex ? ' is-you' : ''}`}>
+              <strong>{i === localIndex ? 'You' : p.name}</strong>
+              <b>{plain(p.score)}</b>
+              <small>
+                {held} {held === 1 ? 'card' : 'cards'}
+                {state.config.meldScoring && !over ? ` · ${tablePoints(state, i)} melded` : ''}
+              </small>
+              <p>{turns[i]?.length ? turnSummary(turns[i]!) : turn ? 'To play' : '\u00a0'}</p>
+            </div>
+          )
+        })}
+      </header>
 
-      <div className="rummy-opponents">
-        {state.players.map((pl, i) =>
-          i === localIndex ? null : (
-            <span key={pl.id} className="muted tiny">
-              {pl.name}: {pl.hand.length} cards
-              {state.current === i ? ' · turn' : ''}
-            </span>
-          ),
-        )}
+      <div className="rm-facts">
+        <span>
+          <b>{TITLE[game]}</b> · Hand {state.round}
+          {state.config.handsPerMatch ? ` of ${state.config.handsPerMatch}` : ''}
+        </span>
+        <span>{goal}</span>
       </div>
 
       <div
-        className={`rummy-hand${yourTurn ? ' is-active' : ''}`}
-        role="list"
-        aria-label={yourTurn ? 'Your hand — your turn' : 'Your hand'}
+        ref={feltRef}
+        className={`rm-felt is-${gin ? 'gin' : deep ? 'fan' : 'side'}${packed ? ' is-packed' : ''}`}
+        style={{ '--fh': `${feltSize.h}px` } as CSSProperties}
       >
-        {orderedHand.map((c) => (
-          <div
-            key={c.id}
-            className={`rummy-hand-slot${dragOverId === c.id ? ' is-drop-target' : ''}${
-              state.mustUseCardId === c.id ? ' is-must-use' : ''
-            }`}
-            draggable
-            onDragStart={(e: DragEvent) => {
-              dragFromId.current = c.id
-              dragged.current = false
-              e.dataTransfer.effectAllowed = 'move'
-              e.dataTransfer.setData('text/plain', c.id)
-            }}
-            onDrag={() => {
-              dragged.current = true
-            }}
-            onDragOver={(e: DragEvent) => {
-              e.preventDefault()
-              e.dataTransfer.dropEffect = 'move'
-              if (dragOverId !== c.id) setDragOverId(c.id)
-            }}
-            onDragLeave={() => {
-              if (dragOverId === c.id) setDragOverId(null)
-            }}
-            onDrop={(e: DragEvent) => {
-              e.preventDefault()
-              const from = dragFromId.current || e.dataTransfer.getData('text/plain')
-              if (from) moveCardInHand(from, c.id)
-              dragFromId.current = null
-              setDragOverId(null)
-            }}
-            onDragEnd={() => {
-              dragFromId.current = null
-              setDragOverId(null)
-            }}
-          >
-            <CardView
-              card={c}
-              size="md"
-              selected={selected.includes(c.id)}
-              onClick={yourTurn ? () => toggle(c.id) : undefined}
-            />
-          </div>
-        ))}
+        {gin ? (
+          ginTable
+        ) : (
+          <>
+            <div className="rm-piles">
+              {stockPile}
+              {deep ? fan : discardPile}
+            </div>
+            {meldArea}
+          </>
+        )}
       </div>
-      <p className="muted tiny rummy-hand-hint">Drag cards to rearrange · tap to select</p>
 
-      {!roundOver && !matchOver ? (
-        <div className="rummy-actions">
-          {!ginStyle ? (
-            <>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={!yourTurn || !state.drew || selected.length < 3}
-                onClick={() => play({ t: 'meld', cardIds: selected })}
-              >
-                Meld
-              </button>
-              <button
-                type="button"
-                className="btn secondary"
-                disabled={!yourTurn || !state.drew || layTargets.length !== 1}
-                title={
-                  layTargets.length > 1
-                    ? 'Multiple melds fit — tap the meld you want'
-                    : layTargets.length === 0
-                      ? 'Select card(s) that extend a table meld'
-                      : `Lay off on ${layTargets[0]!.ownerName}'s ${layTargets[0]!.kind}`
-                }
-                onClick={() => {
-                  const t = layTargets[0]
-                  if (!t) return
-                  play({
-                    t: 'layoff',
-                    meldOwnerSeat: t.seat,
-                    meldId: t.meldId,
-                    cardIds: selected,
-                  })
-                }}
-              >
-                Lay off
-              </button>
-            </>
-          ) : null}
-          {ginStyle ? (
+      <p className={`tk-banner${tone}`} role="status">
+        <strong>{err || prompt()}</strong>
+      </p>
+
+      <div
+        className={`tk-hand rm-hand${hand.length > 13 ? ' is-tight' : hand.length > 7 ? ' is-snug' : ''}`}
+        style={{ '--n': Math.max(2, hand.length) } as CSSProperties}
+      >
+        {hand.map((c) => {
+          const isMust = c.id === must?.id
+          const isNew = acting && drawn.includes(c.id)
+          return (
             <button
+              key={c.id}
               type="button"
-              className="btn primary"
-              disabled={!yourTurn || !state.drew || selected.length !== 1 || !knockInfo?.ok}
-              onClick={() => play({ t: 'knock', cardId: selected[0]! })}
-              title={
-                knockInfo && !knockInfo.ok
-                  ? knockInfo.error
-                  : knockInfo?.ok && knockInfo.gin
-                    ? 'Gin!'
-                    : knockInfo?.ok
-                      ? `Knock with ${knockInfo.partition.points} deadwood`
-                      : 'Select one card to discard when knocking'
-              }
+              className={`tk-slot${selected.includes(c.id) ? ' is-selected' : ''}${isMust ? ' is-must' : ''}${
+                melded.has(c.id) ? ' is-melded' : ''
+              }${dragOverId === c.id ? ' is-drop' : ''}`}
+              aria-label={`${cardLabel(c)}${melded.has(c.id) ? ', in a meld' : ''}`}
+              aria-pressed={selected.includes(c.id)}
+              draggable
+              onDragStart={(e) => {
+                dragFromId.current = c.id
+                dragged.current = false
+                e.dataTransfer.setData('text/plain', c.id)
+                e.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragEnd={() => {
+                dragFromId.current = null
+                setDragOverId(null)
+              }}
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (dragOverId !== c.id) setDragOverId(c.id)
+              }}
+              onDragLeave={() => {
+                if (dragOverId === c.id) setDragOverId(null)
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                const from = dragFromId.current || e.dataTransfer.getData('text/plain')
+                setDragOverId(null)
+                dragFromId.current = null
+                if (from) moveCard(from, c.id)
+              }}
+              onClick={() => toggle(c.id)}
             >
-              {knockInfo?.ok && knockInfo.gin
-                ? 'Gin!'
-                : knockInfo?.ok
-                  ? `Knock (${knockInfo.partition.points})`
-                  : 'Knock'}
+              {isMust ? <em>Use</em> : isNew ? <em>New</em> : null}
+              <CardView card={c} size="lg" selected={selected.includes(c.id)} />
             </button>
-          ) : null}
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={!yourTurn || !state.drew || selected.length !== 1 || Boolean(state.mustUseCardId)}
-            onClick={() => play({ t: 'discard', cardId: selected[0]! })}
-          >
-            Discard
-          </button>
-        </div>
-      ) : null}
-      <p className="muted tiny">{state.log.slice(-3).join(' · ')}</p>
+          )
+        })}
+      </div>
+
+      <footer className="rm-dock">{dock()}</footer>
+
+      {over && resultsOpen ? results() : null}
     </div>
   )
+}
+
+function sortHand(cards: Card[], mode: SortMode, config?: RummyState['config']): Card[] {
+  if (mode === 'rank') return sortByRank(cards)
+  if (mode === 'melds' && config) {
+    const part = bestPartition(cards, config)
+    return [...part.melds.flatMap((m) => orderMeldCards(m.kind, m.cards)), ...sortByRank(part.deadwood)]
+  }
+  return sortBySuit(cards)
 }

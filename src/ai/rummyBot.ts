@@ -1,5 +1,5 @@
 import { classifyMeld, layoffTargets } from '../core/rummy/melds'
-import { canKnockWithDiscard } from '../core/rummy/partition'
+import { bestPartition, canKnockWithDiscard, partitionAfterDiscard } from '../core/rummy/partition'
 import { applyRummyMove } from '../core/rummy/rules'
 import { deadwoodPoints } from '../core/rummy/score'
 import { cloneRummy, currentPlayer } from '../core/rummy/state'
@@ -21,6 +21,18 @@ function discardPick(state: RummyState): string | null {
     }
   }
   return best?.id ?? me.hand.find((c) => c.rank !== 'JOKER')?.id ?? me.hand[0]!.id
+}
+
+/** Gin: throw the card that leaves the least deadwood, so melds in hand stay together. */
+function ginDiscardPick(state: RummyState): string | null {
+  const me = currentPlayer(state)
+  let best: { id: string; left: number; pts: number } | null = null
+  for (const c of me.hand) {
+    const left = partitionAfterDiscard(me.hand, c.id, state.config)?.points ?? Infinity
+    const pts = deadwoodPoints(c, state.config)
+    if (!best || left < best.left || (left === best.left && pts > best.pts)) best = { id: c.id, left, pts }
+  }
+  return best?.id ?? null
 }
 
 /** Try every 3–4 card combo for a legal meld (small hands — fine for 7–14 cards). */
@@ -131,6 +143,9 @@ export function pickRummyBotMove(state: RummyState): RummyMove | null {
         if (ginStyle) {
           const knock = knockPick(take.state)
           if (knock && (knock.gin || knock.points <= 5)) return { t: 'takeDiscard' }
+          const top = state.discard[state.discard.length - 1]!
+          const held = bestPartition(currentPlayer(take.state).hand, state.config)
+          if (held.melds.some((m) => m.cards.some((c) => c.id === top.id))) return { t: 'takeDiscard' }
         } else if (findMeldIds(take.state)) {
           return { t: 'takeDiscard' }
         } else {
@@ -149,7 +164,7 @@ export function pickRummyBotMove(state: RummyState): RummyMove | null {
     if (knock && (knock.gin || knock.points <= 8)) {
       return { t: 'knock', cardId: knock.cardId }
     }
-    const cardId = discardPick(state)
+    const cardId = ginDiscardPick(state)
     if (cardId) return { t: 'discard', cardId }
     return null
   }
@@ -200,7 +215,8 @@ export function stepRummyBot(state: RummyState): RummyState | null {
   return res.ok ? res.state : null
 }
 
-const THINK_MS = 420
+/** Slow enough to follow each draw, meld and discard. */
+const THINK_MS = 800
 
 export async function pumpRummyBots(
   state: RummyState,

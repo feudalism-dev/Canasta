@@ -100,6 +100,8 @@ export function dealNextRummyRound(prev: RummyState, seed = Date.now()): RummySt
   const computers = prev.players.map((p) => p.isComputer)
   const next = createRummyMatch(names, computers, prev.config.variant, seed)
   next.round = prev.round + 1
+  // The opening turn moves around the table
+  next.current = prev.round % next.players.length
   next.players = next.players.map((p, i) => ({
     ...p,
     score: prev.players[i]?.score ?? 0,

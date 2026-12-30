@@ -1,6 +1,6 @@
 import type { Card, Rank } from '../cards'
 import { rankRunValueHighAce, rankRunValueLow, sameSuit } from './deck'
-import type { RummyConfig } from './types'
+import type { RummyConfig, RummyState } from './types'
 
 function naturals(cards: Card[]): Card[] {
   return cards.filter((c) => c.rank !== 'JOKER')
@@ -157,6 +157,54 @@ export function canLayOff(
   }
   if (!isRun(next, j)) return 'Layoff must extend the run'
   return null
+}
+
+/** Runs of neighbouring cards in `hand` (same suit) that include `card`, longest first. */
+function chainsThrough(hand: Card[], card: Card): Card[][] {
+  const out: Card[][] = []
+  for (const valueOf of [rankRunValueLow, rankRunValueHighAce]) {
+    const byValue = new Map<number, Card>()
+    for (const c of hand) if (c.suit === card.suit) byValue.set(valueOf(c.rank), c)
+    const at = valueOf(card.rank)
+    byValue.set(at, card)
+    let lo = at
+    let hi = at
+    while (byValue.has(lo - 1)) lo -= 1
+    while (byValue.has(hi + 1)) hi += 1
+    for (let a = lo; a <= at; a++) {
+      for (let b = hi; b >= at; b--) {
+        const chain: Card[] = []
+        for (let v = a; v <= b; v++) chain.push(byValue.get(v)!)
+        out.push(chain)
+      }
+    }
+  }
+  return out
+}
+
+/** Can `card` be melded or laid off right now, using the rest of `hand` if needed? (No wild cards.) */
+export function canUseCard(
+  hand: Card[],
+  card: Card,
+  players: { melds: { kind: 'set' | 'run'; cards: Card[] }[] }[],
+  config?: RummyConfig,
+): boolean {
+  const rest = hand.filter((c) => c.id !== card.id)
+  if (rest.filter((c) => c.rank === card.rank).length >= 2) return true
+  const chains = chainsThrough(rest, card)
+  if (chains.some((c) => isRun(c))) return true
+  return players.some((p) =>
+    p.melds.some((m) => [[card], ...chains].some((add) => canLayOff(m.cards, m.kind, add, config) == null)),
+  )
+}
+
+/** Rummy 500: which discards the player to move could take and use this turn. */
+export function usableDiscards(state: RummyState): boolean[] {
+  const me = state.players[state.current]
+  if (!me) return []
+  return state.discard.map((card, i) =>
+    canUseCard([...me.hand, ...state.discard.slice(i)], card, state.players, state.config),
+  )
 }
 
 /** Melds that accept these hand cards as a layoff (any player's table melds). */

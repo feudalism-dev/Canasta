@@ -1,5 +1,5 @@
 import { findCard, takeCards } from '../cards'
-import { classifyMeld, canLayOff, orderMeldCards } from './melds'
+import { classifyMeld, canLayOff, orderMeldCards, usableDiscards } from './melds'
 import { autoLayoffs, bestPartition, canKnockWithDiscard } from './partition'
 import { cardsPoints, handDeadwood } from './score'
 import { cloneRummy, currentPlayer, removeFromHand } from './state'
@@ -237,6 +237,10 @@ export function applyRummyMove(state: RummyState, move: RummyMove): RummyApplyRe
   if (move.t === 'takeDiscard') {
     if (next.phase !== 'draw' || next.drew) return { ok: false, error: 'Already drew' }
     if (next.discard.length === 0) return { ok: false, error: 'Discard empty' }
+    // The card must be used this turn, so taking one that fits nowhere would leave no way to finish
+    if (next.config.deepDiscard && !usableDiscards(next)[next.discard.length - 1]) {
+      return { ok: false, error: 'You have nowhere to use that card this turn' }
+    }
     const card = next.discard.pop()!
     me.hand.push(card)
     next.drew = true
@@ -252,6 +256,9 @@ export function applyRummyMove(state: RummyState, move: RummyMove): RummyApplyRe
     if (next.phase !== 'draw' || next.drew) return { ok: false, error: 'Already drew' }
     if (move.fromIndex < 0 || move.fromIndex >= next.discard.length) {
       return { ok: false, error: 'Invalid discard index' }
+    }
+    if (!usableDiscards(next)[move.fromIndex]) {
+      return { ok: false, error: 'You have nowhere to use that card this turn' }
     }
     const taken = next.discard.slice(move.fromIndex)
     next.discard = next.discard.slice(0, move.fromIndex)
@@ -331,7 +338,12 @@ export function applyRummyMove(state: RummyState, move: RummyMove): RummyApplyRe
     if (next.mustUseCardId) {
       return { ok: false, error: 'Meld or lay off the taken discard card first' }
     }
-    if (next.config.variant === 'kalooki' && findCard(me.hand, move.cardId)?.rank === 'JOKER') {
+    // A hand of nothing but jokers may discard one, or the turn could never end
+    if (
+      next.config.variant === 'kalooki' &&
+      findCard(me.hand, move.cardId)?.rank === 'JOKER' &&
+      me.hand.some((c) => c.rank !== 'JOKER')
+    ) {
       return { ok: false, error: 'Cannot discard a joker in Kalooki' }
     }
     const card = findCard(me.hand, move.cardId)
