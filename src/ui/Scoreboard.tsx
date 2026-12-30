@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import {
   fetchScores,
   mergeGames,
+  HIGH_SCORE_GAMES,
+  isWinsGame,
   normalizeGames,
   refreshScores,
-  SCORE_GAMES,
   scoreGameLabel,
+  WINS_GAMES,
   type ScoreGame,
   type ScoreGames,
   type ScoreRow,
@@ -28,10 +30,21 @@ function emptyGames(): ScoreGames {
   return normalizeGames(null)
 }
 
-function periodLabel(period: Period): string {
-  if (period === 'w') return 'Weekly'
-  if (period === 'm') return 'Monthly'
-  return 'Lifetime'
+const SCOPES: [Scope, string][] = [
+  ['local', 'This parlor'],
+  ['net', 'Network'],
+]
+
+const PERIODS: [Period, string][] = [
+  ['w', 'Weekly'],
+  ['m', 'Monthly'],
+  ['l', 'Lifetime'],
+]
+
+function monthName(month: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(month)
+  if (!m) return 'this month'
+  return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 }
 
 function formatScore(n: number): string {
@@ -128,91 +141,88 @@ export function Scoreboard({ slCap }: Props) {
   }, [slCap, game])
 
   const rows: ScoreRow[] = (scope === 'local' ? local : net)[game][period] || []
-  const scopeLabel = scope === 'local' ? 'This parlor' : 'Network'
-  const sub =
-    period === 'm' && month
-      ? month
-      : period === 'w'
-        ? 'This week'
-        : 'All time'
+  const wins = isWinsGame(game)
+  const when = period === 'w' ? 'this week' : period === 'm' ? monthName(month) : 'all time'
   const showingCache = !linked && cachedAt > 0
+
+  const gameButtons = (title: string, games: ScoreGame[]) => (
+    <section className="scoreboard-group" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="scoreboard-games">
+        {games.map((g) => (
+          <button key={g} type="button" className={g === game ? 'is-on' : ''} aria-pressed={g === game} onClick={() => setGame(g)}>
+            {scoreGameLabel(g)}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+
+  let empty = ''
+  if (rows.length === 0) {
+    if (!linked && !showingCache) empty = 'Scores will appear here once the scoreboard connects.'
+    else if (scope === 'net') empty = 'Nothing on the network board yet. It only works where the parcel allows the Experience.'
+    else if (wins) empty = 'No wins yet. Beat another player at a nearby table to get on the board.'
+    else empty = 'No scores yet. Finish a match at a nearby table to get on the board.'
+  }
 
   return (
     <div className="scoreboard-root">
-      <div className="scoreboard-panel">
-        <div className="table-felt" />
+      <div className="table-felt" />
+      <nav className="scoreboard-side" aria-label="Games">
+        {gameButtons('High scores', HIGH_SCORE_GAMES)}
+        {gameButtons('Matches won', WINS_GAMES)}
+      </nav>
+      <main className="scoreboard-main">
         <header className="scoreboard-head">
-          <p className="brand-kicker">Parlor high scores</p>
-          <h1>High scores</h1>
+          <h1>{scoreGameLabel(game)}</h1>
           <p className="scoreboard-sub">
-            {scoreGameLabel(game)} · {scopeLabel} · {periodLabel(period)} · {sub}
-            {showingCache ? ` · cached ${cacheAgeLabel(cachedAt)}` : ''}
+            {wins ? 'Matches won against other players' : 'Best score in one match'}, {when}
           </p>
         </header>
-        <label className="scoreboard-game-select">
-          <span className="muted tiny">Game</span>
-          <select
-            value={game}
-            aria-label="Game"
-            onChange={(e) => setGame(e.target.value as ScoreGame)}
-          >
-            {SCORE_GAMES.map((g) => (
-              <option key={g} value={g}>
-                {scoreGameLabel(g)}
-              </option>
+        <div className="scoreboard-tabs">
+          <div role="group" aria-label="Where">
+            {SCOPES.map(([id, label]) => (
+              <button key={id} type="button" className={scope === id ? 'is-on' : ''} aria-pressed={scope === id} onClick={() => setScope(id)}>
+                {label}
+              </button>
             ))}
-          </select>
-        </label>
-        <div className="scoreboard-tabs" role="tablist" aria-label="Scoreboard range">
-          <button type="button" className={scope === 'local' ? 'is-on' : ''} onClick={() => setScope('local')}>
-            This parlor
-          </button>
-          <button type="button" className={scope === 'net' ? 'is-on' : ''} onClick={() => setScope('net')}>
-            Network
-          </button>
+          </div>
+          <div role="group" aria-label="When">
+            {PERIODS.map(([id, label]) => (
+              <button key={id} type="button" className={period === id ? 'is-on' : ''} aria-pressed={period === id} onClick={() => setPeriod(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="scoreboard-tabs" role="tablist" aria-label="Scoreboard period">
-          <button type="button" className={period === 'w' ? 'is-on' : ''} onClick={() => setPeriod('w')}>
-            Weekly
-          </button>
-          <button type="button" className={period === 'm' ? 'is-on' : ''} onClick={() => setPeriod('m')}>
-            Monthly
-          </button>
-          <button type="button" className={period === 'l' ? 'is-on' : ''} onClick={() => setPeriod('l')}>
-            Lifetime
-          </button>
-        </div>
-        {err ? <p className="scoreboard-err">{err}</p> : null}
-        {showingCache && !linked ? (
-          <p className="scoreboard-empty" role="status">
-            Still retrying the in-world link. Owner: reset the core script, or gear → Refresh.
+        {err ? (
+          <p className="scoreboard-err" role="status">
+            {err}
           </p>
         ) : null}
-        {linked && rows.length === 0 ? (
+        {empty ? (
           <p className="scoreboard-empty" role="status">
-            {scope === 'local'
-              ? 'No parlor scores yet — finish a match within ~100 m, or use the gear to set a score.'
-              : 'No network scores yet — parcel must allow the Experience, and the core script must be compiled with it. Try Lifetime, or wait a few seconds for refresh.'}
+            {empty}
           </p>
-        ) : null}
-        {!linked && !showingCache && rows.length === 0 ? (
-          <p className="scoreboard-empty" role="status">
-            No cached scores yet — connect once successfully to store a local snapshot.
-          </p>
-        ) : null}
-        <ol className="scoreboard-list">
-          {Array.from({ length: 10 }, (_, i) => {
-            const row = rows[i]
-            return (
-              <li key={i} className={row ? '' : 'is-empty'}>
-                <span className="scoreboard-rank">{i + 1}</span>
-                <span className="scoreboard-name">{row ? row.n : '—'}</span>
-                <span className="scoreboard-pts">{row ? formatScore(row.s) : ''}</span>
-              </li>
-            )
-          })}
-        </ol>
-      </div>
+        ) : (
+          <ol className="scoreboard-list">
+            {Array.from({ length: 10 }, (_, i) => {
+              const row = rows[i]
+              return (
+                <li key={i} className={row ? '' : 'is-empty'}>
+                  <span className="scoreboard-rank">{i + 1}</span>
+                  <span className="scoreboard-name">{row ? row.n : ''}</span>
+                  <span className="scoreboard-pts">
+                    {row ? formatScore(row.s) : ''}
+                    {row && wins ? <small>{row.s === 1 ? ' win' : ' wins'}</small> : null}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </main>
     </div>
   )
 }

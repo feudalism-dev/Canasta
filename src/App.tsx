@@ -34,6 +34,23 @@ import {
   type GreedyPeerSession,
 } from './net/greedySession'
 import { SlTableScreens } from './ui/SlTableScreens'
+import {
+  battleFleetFacts,
+  canastaFacts,
+  codeMasterFacts,
+  greedyFacts,
+  hitStayFacts,
+  ichiFacts,
+  liveMatch,
+  matchReporter,
+  phaseItFacts,
+  rowShamBoFacts,
+  rummyFacts,
+  skippoFacts,
+  trickFacts,
+  warfrontFacts,
+  yotsyFacts,
+} from './sl/matchResult'
 import { ParkedHud } from './ui/ParkedHud'
 import { Scoreboard } from './ui/Scoreboard'
 import { SpectatorTable } from './ui/SpectatorTable'
@@ -901,6 +918,81 @@ function AppInner() {
     if (!isEmitter) return
     syncWarfrontDisplay(wfState, slBoot.slCap, slBoot.uid, slBoot.seat)
   }, [tick, warfrontLocal, warfrontPeer, slBoot, tableHud])
+
+  useEffect(() => {
+    if (!tableHud || !slBoot?.slCap) return
+    const match =
+      liveMatch(local, peer, canastaFacts) ??
+      liveMatch(rummyLocal, rummyPeer, rummyFacts) ??
+      liveMatch(trickLocal, trickPeer, trickFacts) ??
+      liveMatch(ichiLocal, ichiPeer, ichiFacts) ??
+      liveMatch(skippoLocal, skippoPeer, skippoFacts) ??
+      liveMatch(phaseitLocal, phaseitPeer, phaseItFacts) ??
+      liveMatch(yotsyLocal, yotsyPeer, yotsyFacts) ??
+      liveMatch(rowshamboLocal, rowshamboPeer, rowShamBoFacts) ??
+      liveMatch(battlefleetLocal, battlefleetPeer, battleFleetFacts) ??
+      liveMatch(warfrontLocal, warfrontPeer, warfrontFacts) ??
+      liveMatch(codemasterLocal, null, codeMasterFacts) ??
+      liveMatch(hitstayLocal, hitstayPeer, hitStayFacts) ??
+      liveMatch(greedyLocal, greedyPeer, greedyFacts)
+    if (match) matchReporter.observe(match, slBoot)
+  }, [
+    tick,
+    slBoot,
+    tableHud,
+    local,
+    peer,
+    rummyLocal,
+    rummyPeer,
+    trickLocal,
+    trickPeer,
+    ichiLocal,
+    ichiPeer,
+    skippoLocal,
+    skippoPeer,
+    phaseitLocal,
+    phaseitPeer,
+    yotsyLocal,
+    yotsyPeer,
+    rowshamboLocal,
+    rowshamboPeer,
+    battlefleetLocal,
+    battlefleetPeer,
+    warfrontLocal,
+    warfrontPeer,
+    codemasterLocal,
+    hitstayLocal,
+    hitstayPeer,
+    greedyLocal,
+    greedyPeer,
+  ])
+  useEffect(() => () => matchReporter.reset(), [
+    local,
+    peer,
+    rummyLocal,
+    rummyPeer,
+    trickLocal,
+    trickPeer,
+    ichiLocal,
+    ichiPeer,
+    skippoLocal,
+    skippoPeer,
+    phaseitLocal,
+    phaseitPeer,
+    yotsyLocal,
+    yotsyPeer,
+    rowshamboLocal,
+    rowshamboPeer,
+    battlefleetLocal,
+    battlefleetPeer,
+    warfrontLocal,
+    warfrontPeer,
+    codemasterLocal,
+    hitstayLocal,
+    hitstayPeer,
+    greedyLocal,
+    greedyPeer,
+  ])
 
   const submit = (move: Parameters<LocalControllers['submit']>[0]) => {
     lastMoveRef.current = { move, index: localIndex }

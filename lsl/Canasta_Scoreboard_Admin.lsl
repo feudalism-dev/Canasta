@@ -7,6 +7,13 @@ integer ADMIN_CMD = 93001;
 integer ADMIN_RSP = 93002;
 key SUPER_USER = "4d4e9fdc-41ae-42c3-bbc9-fc01ce159130";
 
+// Same letters and order as Canasta_Scoreboard.lsl. WIN_GAMES rank matches won.
+string GAMES = "chsbymrtiopwfvgx";
+string WIN_GAMES = "rtiopwfvgx";
+list LABELS = ["Canasta", "Hand & Foot", "Samba", "Bolivia", "Yotsy", "Code Master", "Rummy", "Trick Games",
+    "Ichi", "Skippo", "Phase It", "RowShamBo", "Battle Fleet", "Warfront", "Greedy", "Hit, Stay"];
+integer PAGE1 = 9;
+
 integer gDlgH = 0;
 integer gDlgCh = 0;
 key gDlgAv = NULL_KEY;
@@ -37,17 +44,14 @@ integer canNet(key av)
 
 string gameLabel(string game)
 {
-    if (game == "h") return "Hand&Foot";
-    if (game == "s") return "Samba";
-    if (game == "b") return "Bolivia";
-    if (game == "r") return "Rummy";
-    if (game == "t") return "Rooster";
-    if (game == "i") return "Ichi";
-    if (game == "o") return "Skippo";
-    if (game == "p") return "Phase It";
-    if (game == "y") return "Yotsy";
-    if (game == "w") return "Row! Sham! Bo!";
-    return "Canasta";
+    return llList2String(LABELS, llSubStringIndex(GAMES, game));
+}
+
+// "score" or "wins"
+string valueWord()
+{
+    if (llSubStringIndex(WIN_GAMES, gGame) >= 0) return "wins";
+    return "score";
 }
 
 string periodLabel(string period)
@@ -121,17 +125,15 @@ integer showGame(key av)
 {
     string scope = "This parlor";
     if (gScope == "N") scope = "Network";
-    // llDialog max 12 buttons — page 1 of games
-    return openDlg(av, 2, scope + " — game",
-        ["Canasta", "Hand & Foot", "Samba", "Bolivia", "Rummy", "Rooster", "More…", "Back", "Cancel"]);
+    // llDialog shows at most 12 buttons, so the games take two pages.
+    return openDlg(av, 2, scope + " — game", llList2List(LABELS, 0, PAGE1 - 1) + ["More…", "Back", "Cancel"]);
 }
 
 integer showGameMore(key av)
 {
     string scope = "This parlor";
     if (gScope == "N") scope = "Network";
-    return openDlg(av, 6, scope + " — more games",
-        ["Ichi", "Skippo", "Phase It", "Yotsy", "RowShamBo", "Back", "Cancel"]);
+    return openDlg(av, 6, scope + " — more games", llList2List(LABELS, PAGE1, -1) + ["Back", "Cancel"]);
 }
 
 integer showPeriod(key av)
@@ -144,7 +146,7 @@ integer showAction(key av)
     string scope = "Local";
     if (gScope == "N") scope = "Network";
     return openDlg(av, 4, scope + " · " + gameLabel(gGame) + " · " + periodLabel(gPeriod),
-        ["Clear board", "Remove player", "Set score", "Back", "Cancel"]);
+        ["Clear board", "Remove player", "Set " + valueWord(), "Back", "Cancel"]);
 }
 
 integer showRemove(key av)
@@ -209,35 +211,20 @@ integer handleDlg(key av, string msg)
         }
         return showRoot(av);
     }
-    if (gDlgMode == 2)
+    if (gDlgMode == 2 || gDlgMode == 6)
     {
-        if (msg == "Back") return showRoot(av);
         if (msg == "More…") return showGameMore(av);
-        if (msg == "Canasta") gGame = "c";
-        else if (msg == "Hand & Foot") gGame = "h";
-        else if (msg == "Samba") gGame = "s";
-        else if (msg == "Bolivia") gGame = "b";
-        else if (msg == "Rummy") gGame = "r";
-        else if (msg == "Rooster") gGame = "t";
-        else return showGame(av);
-        return showPeriod(av);
-    }
-    if (gDlgMode == 6)
-    {
-        if (msg == "Back") return showGame(av);
-        if (msg == "Ichi") gGame = "i";
-        else if (msg == "Skippo") gGame = "o";
-        else if (msg == "Phase It") gGame = "p";
-        else if (msg == "Yotsy") gGame = "y";
-        else if (msg == "RowShamBo") gGame = "w";
-        else return showGameMore(av);
+        if (msg == "Back" && gDlgMode == 2) return showRoot(av);
+        integer pick = llListFindList(LABELS, [msg]);
+        if (pick < 0) return showGame(av);
+        gGame = llGetSubString(GAMES, pick, pick);
         return showPeriod(av);
     }
     if (gDlgMode == 3)
     {
         if (msg == "Back")
         {
-            if (gGame == "i" || gGame == "o" || gGame == "p" || gGame == "y" || gGame == "w") return showGameMore(av);
+            if (llSubStringIndex(GAMES, gGame) >= PAGE1) return showGameMore(av);
             return showGame(av);
         }
         if (msg == "Weekly") gPeriod = "w";
@@ -258,9 +245,10 @@ integer handleDlg(key av, string msg)
             return TRUE;
         }
         if (msg == "Remove player") return requestList(av);
-        if (msg == "Set score")
+        if (msg == "Set " + valueWord())
         {
-            return openText(av, 6, "Set score:\nName|score\nor\nuuid|Name|score\n\n"
+            string w = valueWord();
+            return openText(av, 7, "Set " + w + ":\nName|" + w + "\nor\nuuid|Name|" + w + "\n\n"
                 + gameLabel(gGame) + " · " + periodLabel(gPeriod));
         }
         return showAction(av);
@@ -285,7 +273,7 @@ integer handleDlg(key av, string msg)
         closeDlg();
         return TRUE;
     }
-    if (gDlgMode == 6)
+    if (gDlgMode == 7)
     {
         list parts = llParseStringKeepNulls(msg, ["|"], []);
         integer pn = llGetListLength(parts);
@@ -306,12 +294,12 @@ integer handleDlg(key av, string msg)
         }
         else
         {
-            llRegionSayTo(av, 0, "Canasta admin: use Name|score or uuid|Name|score.");
+            llRegionSayTo(av, 0, "Canasta admin: use Name|number or uuid|Name|number.");
             return showAction(av);
         }
         if (nm == "" || sc < 0)
         {
-            llRegionSayTo(av, 0, "Canasta admin: bad Name/score.");
+            llRegionSayTo(av, 0, "Canasta admin: that needs a name and a number.");
             return showAction(av);
         }
         if (gScope == "N" && !canNet(av)) return closeDlg();

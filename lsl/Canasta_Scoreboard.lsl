@@ -1,22 +1,59 @@
-// Canasta — parlor scoreboard CORE (LSD + Experience + score listen + admin).
+// Parlor scoreboard CORE — hears finished matches, stores the boards, handles admin edits.
 // Linkset: root = frame (this + Canasta_Scoreboard_Http.lsl), child "screen", gear Admin.
 // Compile: Mono + Experience. HTTP/MoAP lives in Canasta_Scoreboard_Http.lsl.
+//
+// Tables shout on SCORE_CH:
+//   CN_SCORE|<game>|<uuid>|<name>|<score>      high-score boards (best single score)
+//   CN_WIN|<game>|<uuid>|<name>|<unix time>    win boards (matches won)
+// Rows are uid~name~score, or uid~name~wins~time, joined by ^ and sorted highest first.
+// Linkset Data: l<game><period> = this parlor, n<game><period> = copy of the network top 10.
 
 integer SCORE_CH = -18475021;
 integer ADMIN_CMD = 93001;
 integer ADMIN_RSP = 93002;
 integer HTTP_CMD = 93004;
+integer VIEW_CMD = 93005;
 float TIMER_SEC = 12.0;
 
+// Letters match src/sl/scoresApi.ts. WIN_GAMES rank matches won; the rest rank high scores.
+string GAMES = "chsbymrtiopwfvgx";
+string WIN_GAMES = "rtiopwfvgx";
+string PERIODS = "wml";
+
+// Win boards keep more rows than they show, so new players can build up wins.
+integer SHOW_ROWS = 10;
+integer LOCAL_WIN_ROWS = 20;
+integer NET_WIN_ROWS = 40;
+
+integer QSTRIDE = 5;
+integer QMAX = 36;
+integer LOST_SEC = 45;
+integer HOLD_SEC = 30;
+
+// Network writes waiting: op (kind + game + period), uid, name, value, time.
+list gWriteQ = [];
+// Network reads waiting: game + period.
+list gReadQ = [];
+integer gSweepAt = 0;
+integer gSweepLeft = 0;
+
+// The one Experience request in flight.
+string gOp = "";
 string gInUid = "";
 string gInName = "";
-integer gInScore = 0;
-list gXpQ = [];
-string gXpOp = "";
+integer gInValue = 0;
+integer gInTime = 0;
+string gXpKey = "";
+string gMerged = "";
 integer gXpStep = 0;
 key gXpReq = NULL_KEY;
+integer gXpSentAt = 0;
+integer gXpHoldUntil = 0;
+
 integer gXpSaid = FALSE;
 integer gXpReport = FALSE;
+string gViewGame = "c";
+integer gViewReadAt = 0;
 
 string cleanName(string s)
 {
@@ -27,18 +64,18 @@ string cleanName(string s)
     return s;
 }
 
-string normGame(string g)
+// One known board letter, or "" when the game is not one of ours.
+string knownGame(string g)
 {
     g = llToLower(llStringTrim(g, STRING_TRIM));
-    integer i;
-    integer n = llStringLength(g);
-    string ok = "abcdefghijklmnopqrstuvwxyz0123456789";
-    for (i = 0; i < n; i++)
-    {
-        string ch = llGetSubString(g, i, i);
-        if (llSubStringIndex(ok, ch) >= 0) return ch;
-    }
-    return "c";
+    if (llStringLength(g) != 1) return "";
+    if (llSubStringIndex(GAMES, g) < 0) return "";
+    return g;
+}
+
+integer isWins(string game)
+{
+    return (llSubStringIndex(WIN_GAMES, game) >= 0);
 }
 
 string weekId()
@@ -58,224 +95,223 @@ string xpKey(string game, string period)
     return "cn.sc." + game + ".l";
 }
 
-string lsdKey(string game, string period)
-{
-    return "l" + game + period;
-}
-
-string netKey(string game, string period)
-{
-    return "n" + game + period;
-}
-
 integer hasXp()
 {
     return (llGetListLength(llGetExperienceDetails(NULL_KEY)) > 0);
 }
 
-// mode: 0=keep-higher, 1=force, 2=remove
-string mutatePacked(string packed, string uid, string nm, integer score, integer mode)
+integer rowValue(string row)
+{
+    return (integer)llList2String(llParseStringKeepNulls(row, ["~"], []), 2);
+}
+
+string topRows(string packed)
+{
+    list rows = llParseString2List(packed, ["^"], []);
+    if (llGetListLength(rows) <= SHOW_ROWS) return packed;
+    return llDumpList2String(llList2List(rows, 0, SHOW_ROWS - 1), "^");
+}
+
+// mode: 0 = a finished match, 1 = admin set, 2 = remove
+string mutatePacked(string packed, string game, string uid, string nm, integer value, integer when, integer mode, integer cap)
 {
     if (uid == "" || uid == (string)NULL_KEY) return packed;
-    list uids = [];
-    list nms = [];
-    list scs = [];
-    if (packed != "")
-    {
-        list recs = llParseStringKeepNulls(packed, ["^"], []);
-        integer r;
-        integer rn = llGetListLength(recs);
-        for (r = 0; r < rn; r++)
-        {
-            list f = llParseStringKeepNulls(llList2String(recs, r), ["~"], []);
-            if (llGetListLength(f) >= 3)
-            {
-                uids += [llList2String(f, 0)];
-                nms += [llList2String(f, 1)];
-                scs += [(integer)llList2String(f, 2)];
-            }
-        }
-    }
-    integer found = -1;
+    integer wins = isWins(game);
+    list rows = llParseString2List(packed, ["^"], []);
+    integer n = llGetListLength(rows);
+    integer at = -1;
     integer i;
-    integer n = llGetListLength(uids);
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n && at < 0; i++)
     {
-        if (llList2String(uids, i) == uid) found = i;
+        if (llSubStringIndex(llList2String(rows, i), uid + "~") == 0) at = i;
     }
     if (mode == 2)
     {
-        if (found < 0) return packed;
-        uids = llDeleteSubList(uids, found, found);
-        nms = llDeleteSubList(nms, found, found);
-        scs = llDeleteSubList(scs, found, found);
-        n = llGetListLength(uids);
+        if (at < 0) return packed;
+        return llDumpList2String(llDeleteSubList(rows, at, at), "^");
     }
-    else if (found >= 0)
+    if (at >= 0)
     {
-        nms = llListReplaceList(nms, [nm], found, found);
-        if (mode == 1) scs = llListReplaceList(scs, [score], found, found);
-        else if (score > llList2Integer(scs, found)) scs = llListReplaceList(scs, [score], found, found);
-    }
-    else if (mode != 2)
-    {
-        uids += [uid];
-        nms += [nm];
-        scs += [score];
-        n += 1;
-    }
-    integer a;
-    integer b;
-    for (a = 0; a < n; a++)
-    {
-        for (b = 0; b < n - 1; b++)
+        list was = llParseStringKeepNulls(llList2String(rows, at), ["~"], []);
+        integer old = (integer)llList2String(was, 2);
+        if (mode == 0 && wins)
         {
-            if (llList2Integer(scs, b) < llList2Integer(scs, b + 1))
-            {
-                integer ts = llList2Integer(scs, b);
-                string tu = llList2String(uids, b);
-                string tn = llList2String(nms, b);
-                scs = llListReplaceList(scs, [llList2Integer(scs, b + 1)], b, b);
-                uids = llListReplaceList(uids, [llList2String(uids, b + 1)], b, b);
-                nms = llListReplaceList(nms, [llList2String(nms, b + 1)], b, b);
-                scs = llListReplaceList(scs, [ts], b + 1, b + 1);
-                uids = llListReplaceList(uids, [tu], b + 1, b + 1);
-                nms = llListReplaceList(nms, [tn], b + 1, b + 1);
-            }
+            // Several scoreboards can hear one shout and share the network board: count it once.
+            if (when <= (integer)llList2String(was, 3)) return packed;
+            value = old + value;
         }
+        else if (mode == 0 && old >= value)
+        {
+            return llDumpList2String(llListReplaceList(rows, [uid + "~" + nm + "~" + (string)old], at, at), "^");
+        }
+        rows = llDeleteSubList(rows, at, at);
+        n -= 1;
     }
-    if (n > 10) n = 10;
-    string out = "";
-    for (i = 0; i < n; i++)
+    string row = uid + "~" + nm + "~" + (string)value;
+    if (wins) row += "~" + (string)when;
+    integer pos = 0;
+    while (pos < n && rowValue(llList2String(rows, pos)) >= value) pos++;
+    if (pos >= cap)
     {
-        if (i) out += "^";
-        out += llList2String(uids, i) + "~" + llList2String(nms, i) + "~" + (string)llList2Integer(scs, i);
+        // Full board: a high score that low is out, but a new winner replaces the last row.
+        if (!wins) return llDumpList2String(llList2List(rows, 0, cap - 1), "^");
+        pos = cap - 1;
+        rows = llList2List(rows, 0, cap - 2);
+    }
+    rows = llListInsertList(rows, [row], pos);
+    if (llGetListLength(rows) > cap) rows = llList2List(rows, 0, cap - 1);
+    string out = llDumpList2String(rows, "^");
+    // Experience values stop at 4095 bytes, and names can use several bytes a letter.
+    while (llStringLength(llStringToBase64(out)) > 5200 && llGetListLength(rows) > 2)
+    {
+        integer drop = llGetListLength(rows) - 1;
+        if (drop == pos) drop -= 1;
+        if (drop < pos) pos -= 1;
+        rows = llDeleteSubList(rows, drop, drop);
+        out = llDumpList2String(rows, "^");
     }
     return out;
 }
 
-integer rotateLocal()
+integer localCap(string game)
+{
+    if (isWins(game)) return LOCAL_WIN_ROWS;
+    return SHOW_ROWS;
+}
+
+integer netCap(string game)
+{
+    if (isWins(game)) return NET_WIN_ROWS;
+    return SHOW_ROWS;
+}
+
+// Start new weekly and monthly boards. Every game's old one goes at once.
+integer rotateBoards()
 {
     string wk = weekId();
     string mk = monthId();
     if (llLinksetDataRead("lwk") != wk)
     {
-        llLinksetDataWrite("lcw", "");
-        llLinksetDataWrite("lhw", "");
-        llLinksetDataWrite("lsw", "");
-        llLinksetDataWrite("lbw", "");
+        llLinksetDataDeleteFound("^[ln].w$", "");
         llLinksetDataWrite("lwk", wk);
     }
     if (llLinksetDataRead("lmk") != mk)
     {
-        llLinksetDataWrite("lcm", "");
-        llLinksetDataWrite("lhm", "");
-        llLinksetDataWrite("lsm", "");
-        llLinksetDataWrite("lbm", "");
+        llLinksetDataDeleteFound("^[ln].m$", "");
         llLinksetDataWrite("lmk", mk);
     }
     return TRUE;
 }
 
-string loadLocal(string game, string period)
-{
-    return llLinksetDataRead(lsdKey(game, period));
-}
-
-integer saveLocal(string game, string period, string packed)
-{
-    llLinksetDataWrite(lsdKey(game, period), packed);
-    return TRUE;
-}
-
-string loadNet(string game, string period)
-{
-    return llLinksetDataRead(netKey(game, period));
-}
-
-integer setNet(string game, string period, string packed)
-{
-    llLinksetDataWrite(netKey(game, period), packed);
-    return TRUE;
-}
-
 integer countPacked(string packed)
 {
-    if (packed == "") return 0;
-    return llGetListLength(llParseStringKeepNulls(packed, ["^"], []));
+    return llGetListLength(llParseString2List(packed, ["^"], []));
 }
 
 integer reportXpCaches()
 {
-    llOwnerSay("Canasta scoreboard Network (LSD): c="
-        + (string)countPacked(loadNet("c", "w")) + "/"
-        + (string)countPacked(loadNet("c", "m")) + "/"
-        + (string)countPacked(loadNet("c", "l"))
-        + " h=" + (string)countPacked(loadNet("h", "w")) + "/"
-        + (string)countPacked(loadNet("h", "m")) + "/"
-        + (string)countPacked(loadNet("h", "l"))
-        + " s=" + (string)countPacked(loadNet("s", "w")) + "/"
-        + (string)countPacked(loadNet("s", "m")) + "/"
-        + (string)countPacked(loadNet("s", "l"))
-        + " b=" + (string)countPacked(loadNet("b", "w")) + "/"
-        + (string)countPacked(loadNet("b", "m")) + "/"
-        + (string)countPacked(loadNet("b", "l"))
-        + " Free=" + (string)llGetFreeMemory());
+    string s = "Scoreboard network rows (week/month/lifetime):";
+    integer i;
+    integer n = llStringLength(GAMES);
+    for (i = 0; i < n; i++)
+    {
+        string g = llGetSubString(GAMES, i, i);
+        s += " " + g + "=" + (string)countPacked(llLinksetDataRead("n" + g + "w"))
+            + "/" + (string)countPacked(llLinksetDataRead("n" + g + "m"))
+            + "/" + (string)countPacked(llLinksetDataRead("n" + g + "l"));
+    }
+    llOwnerSay(s + " Free=" + (string)llGetFreeMemory());
     return TRUE;
 }
 
-integer enqueueXp(string op, string uid, string nm, integer score)
+integer queueWrite(string op, string uid, string nm, integer value, integer when)
 {
-    if (llListFindList(gXpQ, [op, uid, nm, score]) >= 0) return FALSE;
-    if (gXpOp == op && gInUid == uid && gInName == nm && gInScore == score) return FALSE;
-    gXpQ += [op, uid, nm, score];
+    if (!hasXp()) return FALSE;
+    gWriteQ += [op, uid, nm, value, when];
+    // Oldest go first if the network has been out of reach for a long time.
+    if (llGetListLength(gWriteQ) > QMAX * QSTRIDE) gWriteQ = llDeleteSubList(gWriteQ, 0, QSTRIDE - 1);
     return TRUE;
 }
 
-integer enqueueReads()
+integer queueRead(string board)
 {
-    enqueueXp("Rcw", "", "", 0);
-    enqueueXp("Rcm", "", "", 0);
-    enqueueXp("Rcl", "", "", 0);
-    enqueueXp("Rhw", "", "", 0);
-    enqueueXp("Rhm", "", "", 0);
-    enqueueXp("Rhl", "", "", 0);
-    enqueueXp("Rsw", "", "", 0);
-    enqueueXp("Rsm", "", "", 0);
-    enqueueXp("Rsl", "", "", 0);
-    enqueueXp("Rbw", "", "", 0);
-    enqueueXp("Rbm", "", "", 0);
-    enqueueXp("Rbl", "", "", 0);
+    if (llListFindList(gReadQ, [board]) < 0) gReadQ += [board];
     return TRUE;
+}
+
+integer queueView()
+{
+    gViewReadAt = llGetUnixTime();
+    queueRead(gViewGame + "w");
+    queueRead(gViewGame + "m");
+    queueRead(gViewGame + "l");
+    return TRUE;
+}
+
+integer sweepAll()
+{
+    gSweepLeft = llStringLength(GAMES) * 3;
+    return TRUE;
+}
+
+// Writes first, then the board someone is looking at, then the rest in turn.
+integer pickOp()
+{
+    gXpStep = 0;
+    gMerged = "";
+    if (llGetListLength(gWriteQ) >= QSTRIDE)
+    {
+        gOp = llList2String(gWriteQ, 0);
+        gInUid = llList2String(gWriteQ, 1);
+        gInName = llList2String(gWriteQ, 2);
+        gInValue = llList2Integer(gWriteQ, 3);
+        gInTime = llList2Integer(gWriteQ, 4);
+        gWriteQ = llDeleteSubList(gWriteQ, 0, QSTRIDE - 1);
+        return TRUE;
+    }
+    if (llGetListLength(gReadQ) > 0)
+    {
+        gOp = "R" + llList2String(gReadQ, 0);
+        gReadQ = llDeleteSubList(gReadQ, 0, 0);
+        return TRUE;
+    }
+    if (gSweepLeft > 0)
+    {
+        integer g = gSweepAt / 3;
+        integer p = gSweepAt % 3;
+        gOp = "R" + llGetSubString(GAMES, g, g) + llGetSubString(PERIODS, p, p);
+        gSweepAt = (gSweepAt + 1) % (llStringLength(GAMES) * 3);
+        gSweepLeft -= 1;
+        return TRUE;
+    }
+    gOp = "";
+    return FALSE;
 }
 
 integer kickXp()
 {
     if (!hasXp())
     {
+        gWriteQ = [];
+        gReadQ = [];
+        gSweepLeft = 0;
         if (!gXpSaid)
         {
             gXpSaid = TRUE;
-            llOwnerSay("Canasta scoreboard: compile with Experience for network scores.");
+            llOwnerSay("Scoreboard: compile the core script with your Experience for network scores.");
         }
-        if (gXpReport)
-        {
-            gXpReport = FALSE;
-            reportXpCaches();
-        }
+        gXpReport = FALSE;
         return FALSE;
     }
-    if (gXpReq != NULL_KEY) return FALSE;
-    if (gXpOp == "" && llGetListLength(gXpQ) >= 4)
+    if (gXpReq != NULL_KEY)
     {
-        gXpOp = llList2String(gXpQ, 0);
-        gInUid = llList2String(gXpQ, 1);
-        gInName = llList2String(gXpQ, 2);
-        gInScore = llList2Integer(gXpQ, 3);
-        gXpQ = llDeleteSubList(gXpQ, 0, 3);
-        gXpStep = 0;
+        if (llGetUnixTime() - gXpSentAt < LOST_SEC) return FALSE;
+        // No answer came back. Writes are safe to repeat.
+        gXpReq = NULL_KEY;
+        if (llGetSubString(gOp, 0, 0) != "R") queueWrite(gOp, gInUid, gInName, gInValue, gInTime);
     }
-    if (gXpOp == "")
+    if (llGetUnixTime() < gXpHoldUntil) return FALSE;
+    if (!pickOp())
     {
         if (gXpReport)
         {
@@ -284,93 +320,73 @@ integer kickXp()
         }
         return FALSE;
     }
-    gXpReq = llReadKeyValue(xpKey(llGetSubString(gXpOp, 1, 1), llGetSubString(gXpOp, 2, 2)));
+    gXpKey = xpKey(llGetSubString(gOp, 1, 1), llGetSubString(gOp, 2, 2));
+    gXpSentAt = llGetUnixTime();
+    if (llGetSubString(gOp, 0, 0) == "Z") gXpReq = llDeleteKeyValue(gXpKey);
+    else gXpReq = llReadKeyValue(gXpKey);
     return TRUE;
 }
 
-ingestOnePeriod(string game, string period, string uid, string nm, integer score)
+integer ingest(string game, string uid, string nm, integer value, integer when)
 {
-    saveLocal(game, period, mutatePacked(loadLocal(game, period), uid, nm, score, 0));
-}
-
-integer ingest(string game, string uid, string nm, integer score)
-{
-    game = normGame(game);
-    if (game != "c" && game != "h" && game != "s" && game != "b") return FALSE;
-    rotateLocal();
+    rotateBoards();
     nm = cleanName(nm);
-    ingestOnePeriod(game, "w", uid, nm, score);
-    ingestOnePeriod(game, "m", uid, nm, score);
-    ingestOnePeriod(game, "l", uid, nm, score);
-    enqueueXp("M" + game + "w", uid, nm, score);
-    enqueueXp("M" + game + "m", uid, nm, score);
-    enqueueXp("M" + game + "l", uid, nm, score);
-    kickXp();
-    return TRUE;
-}
-
-list periods(string period)
-{
-    if (period == "a") return ["w", "m", "l"];
-    return [period];
-}
-
-integer adminLocal(string op, string game, string period, string uid, string nm, integer score)
-{
-    list ps = periods(period);
     integer i;
-    integer n = llGetListLength(ps);
-    for (i = 0; i < n; i++)
+    for (i = 0; i < 3; i++)
     {
-        string p = llList2String(ps, i);
-        if (op == "Z") saveLocal(game, p, "");
-        else if (op == "D") saveLocal(game, p, mutatePacked(loadLocal(game, p), uid, "", 0, 2));
-        else saveLocal(game, p, mutatePacked(loadLocal(game, p), uid, nm, score, 1));
-    }
-    return TRUE;
-}
-
-integer adminNet(string op, string game, string period, string uid, string nm, integer score)
-{
-    list ps = periods(period);
-    integer i;
-    integer n = llGetListLength(ps);
-    for (i = 0; i < n; i++)
-    {
-        enqueueXp(op + game + llList2String(ps, i), uid, nm, score);
+        string board = game + llGetSubString(PERIODS, i, i);
+        llLinksetDataWrite("l" + board,
+            mutatePacked(llLinksetDataRead("l" + board), game, uid, nm, value, when, 0, localCap(game)));
+        queueWrite("M" + board, uid, nm, value, when);
     }
     kickXp();
     return TRUE;
 }
 
-string pickPacked(string scope, string game, string period)
+integer takeShout(string msg)
 {
-    if (period == "a") period = "l";
-    if (scope == "N") return loadNet(game, period);
-    return loadLocal(game, period);
-}
-
-integer takeScoreChat(string msg)
-{
-    if (llGetSubString(msg, 0, 8) != "CN_SCORE|") return FALSE;
     list parts = llParseStringKeepNulls(msg, ["|"], []);
     if (llGetListLength(parts) < 5) return FALSE;
-    string game = normGame(llList2String(parts, 1));
+    string kind = llList2String(parts, 0);
+    string game = knownGame(llList2String(parts, 1));
+    if (game == "") return FALSE;
     string uid = llList2String(parts, 2);
     string nm = llList2String(parts, 3);
-    integer sc = (integer)llList2String(parts, 4);
+    integer value = (integer)llList2String(parts, 4);
     if (nm == "") return FALSE;
-    if (uid == "") uid = llToLower(nm);
-    ingest(game, uid, nm, sc);
-    return TRUE;
+    if (uid == "") uid = llToLower(cleanName(nm));
+    integer now = llGetUnixTime();
+    if (kind == "CN_SCORE" && !isWins(game)) return ingest(game, uid, nm, value, now);
+    if (kind == "CN_WIN" && isWins(game))
+    {
+        if (value <= 0 || value > now + 60) value = now;
+        return ingest(game, uid, nm, 1, value);
+    }
+    return FALSE;
 }
 
-string applyWriteOp(string kind, string base)
+integer adminEdit(string op, string scope, string game, string period, string uid, string nm, integer value)
 {
-    if (kind == "Z") return "";
-    if (kind == "D") return mutatePacked(base, gInUid, "", 0, 2);
-    if (kind == "F") return mutatePacked(base, gInUid, gInName, gInScore, 1);
-    return mutatePacked(base, gInUid, gInName, gInScore, 0);
+    string ps = period;
+    if (period == "a") ps = PERIODS;
+    integer now = llGetUnixTime();
+    integer i;
+    integer n = llStringLength(ps);
+    for (i = 0; i < n; i++)
+    {
+        string board = game + llGetSubString(ps, i, i);
+        if (scope == "N") queueWrite(op + board, uid, nm, value, now);
+        else if (op == "Z") llLinksetDataDelete("l" + board);
+        else
+        {
+            integer mode = 1;
+            if (op == "D") mode = 2;
+            llLinksetDataWrite("l" + board,
+                mutatePacked(llLinksetDataRead("l" + board), game, uid, nm, value, now, mode, localCap(game)));
+        }
+    }
+    if (scope == "N") kickXp();
+    return TRUE;
 }
 
 integer handleAdmin(string str, key av)
@@ -380,64 +396,125 @@ integer handleAdmin(string str, key av)
     if (cmd == "REFRESH")
     {
         gXpReport = TRUE;
-        enqueueReads();
+        gXpHoldUntil = 0;
+        sweepAll();
         kickXp();
         llMessageLinked(LINK_SET, HTTP_CMD, "REFRESH", av);
         llMessageLinked(LINK_SET, ADMIN_RSP, "OK|refresh", av);
         return TRUE;
     }
+    string scope = llList2String(p, 1);
+    string game = knownGame(llList2String(p, 2));
+    string period = llList2String(p, 3);
+    if (game == "" || llSubStringIndex(PERIODS + "a", period) < 0) return FALSE;
+    rotateBoards();
     if (cmd == "LIST")
     {
-        string packed = pickPacked(llList2String(p, 1), normGame(llList2String(p, 2)), llList2String(p, 3));
-        llMessageLinked(LINK_SET, ADMIN_RSP, "LIST|" + packed, av);
+        if (period == "a") period = "l";
+        string store = "l";
+        if (scope == "N") store = "n";
+        llMessageLinked(LINK_SET, ADMIN_RSP, "LIST|" + llLinksetDataRead(store + game + period), av);
         return TRUE;
     }
-    string scope = llList2String(p, 1);
-    string game = normGame(llList2String(p, 2));
-    string period = llList2String(p, 3);
     if (cmd == "CLEAR")
     {
-        if (scope == "N") adminNet("Z", game, period, "", "", 0);
-        else adminLocal("Z", game, period, "", "", 0);
+        adminEdit("Z", scope, game, period, "", "", 0);
         llMessageLinked(LINK_SET, ADMIN_RSP, "OK|clear", av);
         return TRUE;
     }
     if (cmd == "REMOVE")
     {
-        string uid = llList2String(p, 4);
-        if (scope == "N") adminNet("D", game, period, uid, "", 0);
-        else adminLocal("D", game, period, uid, "", 0);
+        adminEdit("D", scope, game, period, llList2String(p, 4), "", 0);
         llMessageLinked(LINK_SET, ADMIN_RSP, "OK|remove", av);
         return TRUE;
     }
     if (cmd == "FORCE")
     {
-        integer sc = (integer)llList2String(p, 4);
         string uid = llList2String(p, 5);
-        string nm = cleanName(llList2String(p, 6));
-        integer i;
-        for (i = 7; i < llGetListLength(p); i++) nm = cleanName(nm + " " + llList2String(p, i));
+        string nm = cleanName(llDumpList2String(llList2List(p, 6, -1), " "));
         if (uid == "") uid = llToLower(nm);
-        if (scope == "N") adminNet("F", game, period, uid, nm, sc);
-        else adminLocal("F", game, period, uid, nm, sc);
-        llMessageLinked(LINK_SET, ADMIN_RSP, "OK|force", av);
+        adminEdit("F", scope, game, period, uid, nm, (integer)llList2String(p, 4));
+        llMessageLinked(LINK_SET, ADMIN_RSP, "OK|set", av);
         return TRUE;
     }
     return FALSE;
+}
+
+integer finishOp()
+{
+    gOp = "";
+    gXpStep = 0;
+    gMerged = "";
+    return kickXp();
+}
+
+// Try this write again later, and give the network a rest.
+integer retryOp()
+{
+    if (llGetSubString(gOp, 0, 0) != "R") queueWrite(gOp, gInUid, gInName, gInValue, gInTime);
+    gXpHoldUntil = llGetUnixTime() + HOLD_SEC;
+    return finishOp();
+}
+
+integer handleXp(string data)
+{
+    // "1,<value>" or "0,<error>". The value has commas only if someone else wrote it.
+    integer ok = (llGetSubString(data, 0, 0) == "1");
+    string rest = "";
+    integer comma = llSubStringIndex(data, ",");
+    if (comma >= 0 && comma < llStringLength(data) - 1) rest = llGetSubString(data, comma + 1, -1);
+    integer missing = FALSE;
+    if (!ok && (integer)rest == XP_ERROR_KEY_NOT_FOUND) missing = TRUE;
+    string kind = llGetSubString(gOp, 0, 0);
+    string game = llGetSubString(gOp, 1, 1);
+    string period = llGetSubString(gOp, 2, 2);
+    string cache = "n" + game + period;
+    if (!ok && !missing) return retryOp();
+    // The row list vanished between reading and saving it.
+    if (missing && gXpStep == 1 && gMerged != "") return retryOp();
+    if (kind == "Z" || (kind == "R" && missing))
+    {
+        llLinksetDataDelete(cache);
+        return finishOp();
+    }
+    if (kind == "R")
+    {
+        llLinksetDataWrite(cache, topRows(rest));
+        return finishOp();
+    }
+    if (gXpStep == 0)
+    {
+        if (missing) rest = "";
+        integer mode = 0;
+        if (kind == "F") mode = 1;
+        if (kind == "D") mode = 2;
+        gMerged = mutatePacked(rest, game, gInUid, gInName, gInValue, gInTime, mode, netCap(game));
+        if (gMerged != rest)
+        {
+            gXpStep = 1;
+            gXpSentAt = llGetUnixTime();
+            if (gMerged == "") gXpReq = llDeleteKeyValue(gXpKey);
+            else if (missing) gXpReq = llCreateKeyValue(gXpKey, gMerged);
+            else gXpReq = llUpdateKeyValue(gXpKey, gMerged, TRUE, rest);
+            return TRUE;
+        }
+    }
+    llLinksetDataWrite(cache, topRows(gMerged));
+    return finishOp();
 }
 
 default
 {
     state_entry()
     {
-        rotateLocal();
+        rotateBoards();
         llListen(SCORE_CH, "", NULL_KEY, "");
         gXpReport = TRUE;
-        enqueueReads();
+        sweepAll();
         kickXp();
         llSetTimerEvent(TIMER_SEC);
-        llOwnerSay("Canasta scoreboard core ready. Free=" + (string)llGetFreeMemory()
-            + " — also need Canasta_Scoreboard_Http.lsl on this same frame.");
+        llOwnerSay("Scoreboard core ready for " + (string)llStringLength(GAMES) + " boards. Free="
+            + (string)llGetFreeMemory() + ". It also needs Canasta_Scoreboard_Http.lsl on this frame.");
     }
 
     on_rez(integer p)
@@ -447,74 +524,40 @@ default
 
     timer()
     {
-        if (gXpOp == "" && llGetListLength(gXpQ) == 0) enqueueReads();
+        rotateBoards();
+        if (gSweepLeft == 0 && llGetListLength(gReadQ) == 0)
+        {
+            queueView();
+            gSweepLeft = 3;
+        }
         kickXp();
-        llSetTimerEvent(TIMER_SEC);
     }
 
     listen(integer ch, string name, key id, string msg)
     {
-        if (ch == SCORE_CH) takeScoreChat(msg);
+        if (ch == SCORE_CH) takeShout(msg);
     }
 
     link_message(integer sender, integer num, string str, key id)
     {
-        if (num == ADMIN_CMD) handleAdmin(str, id);
+        if (num == ADMIN_CMD)
+        {
+            handleAdmin(str, id);
+            return;
+        }
+        if (num != VIEW_CMD) return;
+        string game = knownGame(str);
+        if (game == "") return;
+        if (game == gViewGame && llGetUnixTime() - gViewReadAt < 10) return;
+        gViewGame = game;
+        queueView();
+        kickXp();
     }
 
     dataserver(key query, string data)
     {
         if (query != gXpReq) return;
         gXpReq = NULL_KEY;
-        list res = llCSV2List(data);
-        integer ok = FALSE;
-        if (llGetListLength(res) > 0) ok = (integer)llList2String(res, 0);
-        string payload = "";
-        integer err = 0;
-        if (ok && llGetListLength(res) > 1) payload = llList2String(res, 1);
-        if (!ok && llGetListLength(res) > 1) err = (integer)llList2String(res, 1);
-        string kind = llGetSubString(gXpOp, 0, 0);
-        string game = llGetSubString(gXpOp, 1, 1);
-        string period = llGetSubString(gXpOp, 2, 2);
-        if (kind == "R")
-        {
-            if (ok) setNet(game, period, payload);
-            gXpOp = "";
-            gXpStep = 0;
-            kickXp();
-            return;
-        }
-        if (kind != "M" && kind != "F" && kind != "D" && kind != "Z")
-        {
-            gXpOp = "";
-            kickXp();
-            return;
-        }
-        if (gXpStep == 0)
-        {
-            string base = "";
-            if (ok) base = payload;
-            string merged = applyWriteOp(kind, base);
-            setNet(game, period, merged);
-            if (!ok && err == XP_ERROR_KEY_NOT_FOUND)
-            {
-                gXpStep = 1;
-                gXpReq = llCreateKeyValue(xpKey(game, period), merged);
-                return;
-            }
-            if (ok)
-            {
-                gXpStep = 1;
-                gXpReq = llUpdateKeyValue(xpKey(game, period), merged, TRUE, payload);
-                return;
-            }
-            gXpOp = "";
-            kickXp();
-            return;
-        }
-        if (!ok) enqueueXp(gXpOp, gInUid, gInName, gInScore);
-        gXpOp = "";
-        gXpStep = 0;
-        kickXp();
+        handleXp(data);
     }
 }

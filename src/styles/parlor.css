@@ -1611,169 +1611,149 @@ ul {
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 0;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(250px, 31%) 1fr;
+  gap: 24px;
+  padding: 20px 24px;
   background: #07140f;
+  color: var(--cream);
 }
 
-.scoreboard-panel {
-  position: relative;
-  flex: 0 0 auto;
-  width: 100%;
-  padding: calc(0.4 * var(--rem)) calc(0.5 * var(--rem)) calc(0.45 * var(--rem));
-  display: flex;
-  flex-direction: column;
-}
-
-.scoreboard-panel .table-felt {
+.scoreboard-root .table-felt {
   position: absolute;
   inset: 0;
 }
 
-.scoreboard-head,
-.scoreboard-tabs,
-.scoreboard-list,
-.scoreboard-err,
-.scoreboard-soon {
+.scoreboard-side,
+.scoreboard-main {
   position: relative;
   z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.scoreboard-head {
-  text-align: center;
+.scoreboard-side {
+  gap: 18px;
 }
 
-.scoreboard-head .brand-kicker {
-  margin: 0;
-  font-size: clamp(0.55rem, 1.6vw, 0.75rem);
+.scoreboard-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.scoreboard-group h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--brass);
+}
+
+.scoreboard-games {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.scoreboard-root button {
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.15;
+  min-height: 62px;
+  padding: 6px 8px;
+  cursor: pointer;
+  color: var(--cream);
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(201, 162, 39, 0.3);
+  border-radius: 6px;
+}
+
+.scoreboard-root button:hover {
+  background: rgba(201, 162, 39, 0.16);
+}
+
+.scoreboard-root button:focus-visible {
+  outline: 2px solid var(--cream);
+  outline-offset: 2px;
+}
+
+.scoreboard-root button.is-on {
+  color: #1a1408;
+  background: var(--brass);
+  border-color: var(--brass);
+  font-weight: 700;
 }
 
 .scoreboard-head h1 {
   margin: 0;
-  font-size: clamp(1.25rem, 4.5vw, 2.2rem);
-  letter-spacing: 0.08em;
+  font-size: 42px;
+  line-height: 1.05;
   color: var(--brass);
 }
 
 .scoreboard-sub {
-  margin: 0.1rem 0 0.2rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  opacity: 0.78;
-  font-size: clamp(0.6rem, 1.8vw, 0.85rem);
+  margin: 4px 0 14px;
+  font-size: 18px;
 }
 
 .scoreboard-tabs {
   display: flex;
-  gap: 0.28rem;
-  margin: 0.12rem 0;
+  justify-content: space-between;
+  gap: 16px;
 }
 
-.scoreboard-tabs-games {
-  flex-wrap: wrap;
-}
-
-.scoreboard-tabs-games button {
-  flex: 1 1 42%;
-}
-
-.scoreboard-game-select {
+.scoreboard-tabs > div {
   display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  margin: 0.35rem 0 0.15rem;
-  position: relative;
-  z-index: 1;
-}
-
-.scoreboard-game-select select {
-  font: inherit;
-  color: var(--cream);
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(201, 162, 39, 0.4);
-  border-radius: 4px;
-  padding: 0.4rem 0.5rem;
-  letter-spacing: 0.04em;
+  gap: 6px;
 }
 
 .scoreboard-tabs button {
-  flex: 1;
-  font: inherit;
-  cursor: pointer;
-  color: var(--cream);
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(201, 162, 39, 0.28);
-  border-radius: 4px;
-  padding: 0.28rem 0.22rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  font-size: clamp(0.58rem, 1.7vw, 0.82rem);
-}
-
-.scoreboard-tabs button.is-on {
-  border-color: var(--brass);
-  color: var(--brass);
-  box-shadow: 0 0 0 1px var(--brass);
+  min-height: 44px;
+  padding: 6px 13px;
 }
 
 .scoreboard-err {
-  color: #f0a0a0;
-  text-align: center;
-  font-size: 0.75rem;
-  margin: 0.15rem 0 0;
+  margin: 12px 0 0;
+  color: #ffb4a8;
+  font-size: 16px;
 }
 
 .scoreboard-empty {
-  position: relative;
-  z-index: 1;
-  margin: 0.35rem 0.4rem 0.15rem;
+  margin: auto;
+  max-width: 24em;
   text-align: center;
-  letter-spacing: 0.04em;
-  line-height: 1.4;
-  color: var(--cream);
-  opacity: 0.85;
-  font-size: clamp(0.68rem, 1.8vw, 0.82rem);
-}
-
-.scoreboard-soon {
-  position: relative;
-  z-index: 1;
-  margin: 1.2rem 0.4rem 0;
-  text-align: center;
-  letter-spacing: 0.08em;
+  font-size: 21px;
   line-height: 1.45;
-  color: var(--cream);
-  opacity: 0.9;
-  font-size: clamp(0.72rem, 2vw, 0.95rem);
 }
 
 .scoreboard-list {
   list-style: none;
-  margin: 0.25rem 0 0;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 14px 0 0;
   padding: 0;
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.12rem;
+  display: grid;
+  grid-template-rows: repeat(10, minmax(0, 1fr));
 }
 
 .scoreboard-list li {
   display: grid;
-  grid-template-columns: 1.8rem 1fr auto;
+  grid-template-columns: 44px 1fr auto;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.12rem 0.35rem;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(201, 162, 39, 0.18);
-  font-size: clamp(0.75rem, 2.2vw, 1.05rem);
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(201, 162, 39, 0.2);
+  font-size: 22px;
 }
 
-.scoreboard-list li.is-empty {
-  opacity: 0.35;
+.scoreboard-list li:nth-child(odd) {
+  background: rgba(0, 0, 0, 0.26);
+}
+
+.scoreboard-list li.is-empty .scoreboard-rank {
+  opacity: 0.4;
 }
 
 .scoreboard-rank {
@@ -1790,10 +1770,41 @@ ul {
 
 .scoreboard-pts {
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+  font-weight: 700;
   color: var(--brass);
 }
 
+.scoreboard-pts small {
+  font-size: 16px;
+  font-weight: 400;
+}
+
+@media (max-width: 760px) {
+  .scoreboard-root {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(420px, 1fr);
+    gap: 14px;
+    padding: 12px;
+    overflow-y: auto;
+  }
+
+  .scoreboard-side {
+    min-height: auto;
+  }
+
+  .scoreboard-root button {
+    min-height: 46px;
+  }
+
+  .scoreboard-games {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+
+  .scoreboard-tabs {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
 
 .trick-board .trick-center {
   min-height: 7rem;

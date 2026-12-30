@@ -95,14 +95,9 @@ async function flush(
     }
   }
 
-  if (state.phase === 'gameEnd' && state.lastMessage) {
+  if (state.phase === 'gameEnd') {
     try {
-      await tableEvent(
-        slCap,
-        uid,
-        seat,
-        `GAME_OVER|${state.lastMessage.replace(/\|/g, '/')}`,
-      )
+      await tableEvent(slCap, uid, seat, 'GAME_OVER|1|0|NONE|0|f')
     } catch {
       /* CEF */
     }

@@ -3,6 +3,7 @@ import {
   encodeSkippoPublicBoard,
   skippoPublicBoardFromState,
 } from '../core/skippo/publicBoard'
+import { partnerIndex } from '../core/skippo/variants'
 import { winnerSeats, withWinners } from '../core/table/winners'
 import { tableEvent, tableSetBoard, tableSetNames } from './tableApi'
 
@@ -11,6 +12,14 @@ let lastBoardPosted = ''
 let timer: ReturnType<typeof setTimeout> | null = null
 let flushing = false
 let pending: { state: SkippoState; slCap: string; uid: string; seat: number } | null = null
+
+/** Partners win together. */
+export function skippoWinnerSeats(state: SkippoState): number[] {
+  const seats = winnerSeats(state)
+  const win = state.players.findIndex((p) => p.seat === seats[0])
+  const mate = state.config.partners && win >= 0 ? partnerIndex(state, win) : null
+  return mate == null ? seats : [...seats, state.players[mate]!.seat].sort()
+}
 
 export function skippoNamesPipe(state: SkippoState): string[] {
   const out = ['', '', '', '']
@@ -59,7 +68,7 @@ async function flush(state: SkippoState, slCap: string, uid: string, seat: numbe
     }
   }
 
-  const compact = withWinners(encodeSkippoPublicBoard(skippoPublicBoardFromState(state)), winnerSeats(state))
+  const compact = withWinners(encodeSkippoPublicBoard(skippoPublicBoardFromState(state)), skippoWinnerSeats(state))
   if (compact !== lastBoardPosted) {
     try {
       await tableSetBoard(slCap, uid, seat, compact)

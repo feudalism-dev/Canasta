@@ -10,7 +10,7 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 | `Parlor_Table.lsl` | Hub controller: roster / HUD / locks. **Mono only**. Sends compact status pipes (not JSON). Syncs family via `FAMSET\|`. |
 | `Parlor_Http.lsl` | JSONP + status JSON expand + **Experience entitlements** + `set_family`. Injects `hub` / `family` / `entitlements`. |
 | `Parlor_Display.lsl` | Furware + MoAP; family from LSD / `91007`. |
-| `Parlor_Scores.lsl` | Score shout; letter + partnership from family. |
+| `Parlor_Scores.lsl` | Shouts the HUD's match result to the scoreboard. |
 | `Canasta_HUD.lsl` | Shared; listens for `CN_FAMILY\|tableId\|family`. |
 
 **Experience value:** `v1|canasta,rummy,trick` (comma-separated families).  

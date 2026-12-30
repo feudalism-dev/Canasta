@@ -1,11 +1,24 @@
-// Canasta — scoreboard test shouter (dev tool).
+// Parlor scoreboard — test shouter (dev tool).
 // Drop on ANY nearby prim (not the scoreboard). Compile: Mono.
-// Owner or super-user touch → menu shouts CN_SCORE lines on SCORE_CH
-// so you can exercise the parlor board without finishing a real match.
-// Stay within 100 m of the scoreboard.
+// Owner or super-user touch → pick a game → shout sample results on SCORE_CH
+// so you can try the scoreboard without finishing a real match.
+// Stay within 100 m of the scoreboard. Samples also reach the Network boards;
+// remove them from the gear menu afterwards.
 
 integer SCORE_CH = -18475021;
 key SUPER_USER = "4d4e9fdc-41ae-42c3-bbc9-fc01ce159130";
+
+// Same letters and order as Canasta_Scoreboard.lsl.
+string GAMES = "chsbymrtiopwfvgx";
+string WIN_GAMES = "rtiopwfvgx";
+list LABELS = ["Canasta", "Hand & Foot", "Samba", "Bolivia", "Yotsy", "Code Master", "Rummy", "Trick Games",
+    "Ichi", "Skippo", "Phase It", "RowShamBo", "Battle Fleet", "Warfront", "Greedy", "Hit, Stay"];
+integer PAGE1 = 9;
+
+integer MODE_PAGE1 = 1;
+integer MODE_PAGE2 = 2;
+integer MODE_ACTION = 3;
+integer MODE_SCORE = 4;
 
 integer gDlgH = 0;
 integer gDlgCh = 0;
@@ -13,17 +26,20 @@ key gDlgAv = NULL_KEY;
 integer gDlgMode = 0;
 string gGame = "c";
 
-integer isSuper(key av)
-{
-    return (av == SUPER_USER);
-}
-
 integer canUse(key av)
 {
     if (av == NULL_KEY) return FALSE;
-    if (isSuper(av)) return TRUE;
-    if (av == llGetOwner()) return TRUE;
-    return FALSE;
+    return (av == SUPER_USER || av == llGetOwner());
+}
+
+integer isWins(string game)
+{
+    return (llSubStringIndex(WIN_GAMES, game) >= 0);
+}
+
+string gameLabel(string game)
+{
+    return llList2String(LABELS, llSubStringIndex(GAMES, game));
 }
 
 string cleanName(string s)
@@ -46,196 +62,103 @@ integer closeDlg()
     return TRUE;
 }
 
-integer openDlg(key av, integer mode, string title, list buttons)
+integer listenFor(key av, integer mode)
 {
     if (gDlgH) llListenRemove(gDlgH);
     gDlgAv = av;
     gDlgMode = mode;
     gDlgCh = 0x80000000 | ((integer)llFrand(0x7FFFFF00) + 1);
     gDlgH = llListen(gDlgCh, "", av, "");
-    llDialog(av, title, buttons, gDlgCh);
     return TRUE;
 }
 
-integer openText(key av, integer mode, string title)
+integer showGames(key av, integer page)
 {
-    if (gDlgH) llListenRemove(gDlgH);
-    gDlgAv = av;
-    gDlgMode = mode;
-    gDlgCh = 0x80000000 | ((integer)llFrand(0x7FFFFF00) + 1);
-    gDlgH = llListen(gDlgCh, "", av, "");
-    llTextBox(av, title, gDlgCh);
+    listenFor(av, page);
+    list btns = llList2List(LABELS, 0, PAGE1 - 1) + ["More", "Cancel"];
+    if (page == MODE_PAGE2) btns = llList2List(LABELS, PAGE1, -1) + ["Back", "Cancel"];
+    llDialog(av, "Scoreboard test: which game?", btns, gDlgCh);
     return TRUE;
 }
 
-integer shoutScore(string game, string uid, string nm, integer sc, key tell)
+integer showAction(key av)
+{
+    listenFor(av, MODE_ACTION);
+    string s = gameLabel(gGame) + " ranks high scores.";
+    if (isWins(gGame)) s = gameLabel(gGame) + " ranks matches won. Each shout adds one win.";
+    llDialog(av, s, ["Two samples", "As me", "Back", "Cancel"], gDlgCh);
+    return TRUE;
+}
+
+integer shoutOne(key av, string uid, string nm, integer score)
 {
     nm = cleanName(nm);
-    if (uid == "") uid = llToLower(nm);
-    llShout(SCORE_CH, "CN_SCORE|" + game + "|" + uid + "|" + nm + "|" + (string)sc);
-    if (tell != NULL_KEY)
+    string who = gGame + "|" + uid + "|" + nm + "|";
+    if (isWins(gGame))
     {
-        llRegionSayTo(tell, 0, "Shouted " + game + " score " + (string)sc + " for " + nm + " on " + (string)SCORE_CH + ".");
+        llShout(SCORE_CH, "CN_WIN|" + who + (string)llGetUnixTime());
+        llRegionSayTo(av, 0, "Shouted a " + gameLabel(gGame) + " win for " + nm + ".");
+        return TRUE;
     }
+    llShout(SCORE_CH, "CN_SCORE|" + who + (string)score);
+    llRegionSayTo(av, 0, "Shouted a " + gameLabel(gGame) + " score of " + (string)score + " for " + nm + ".");
     return TRUE;
 }
 
-integer showRoot(key av)
+string myName(key av)
 {
-    return openDlg(av, 1, "Scoreboard test shouter\nShouts CN_SCORE within 100 m.",
-        ["Canasta sample", "H&F sample", "Samba sample", "Bolivia sample", "Rummy sample", "Rooster sample", "More samples…", "Me · Canasta", "Custom…", "Cancel"]);
-}
-
-integer showMore(key av)
-{
-    return openDlg(av, 4, "More sample shouts",
-        ["Ichi sample", "Skippo sample", "Phase It sample", "Yotsy sample", "Back", "Cancel"]);
+    string nm = llGetDisplayName(av);
+    if (nm == "") nm = llKey2Name(av);
+    return nm;
 }
 
 integer handleDlg(key av, string msg)
 {
-    if (av != gDlgAv) return FALSE;
-    if (msg == "Cancel")
+    if (msg == "Cancel") return closeDlg();
+    if (gDlgMode == MODE_PAGE1 || gDlgMode == MODE_PAGE2)
     {
-        closeDlg();
-        return TRUE;
+        if (msg == "More") return showGames(av, MODE_PAGE2);
+        if (msg == "Back") return showGames(av, MODE_PAGE1);
+        integer i = llListFindList(LABELS, [msg]);
+        if (i < 0) return showGames(av, MODE_PAGE1);
+        gGame = llGetSubString(GAMES, i, i);
+        return showAction(av);
     }
-    if (gDlgMode == 1)
+    if (gDlgMode == MODE_ACTION)
     {
-        if (msg == "Canasta sample")
+        if (msg == "Back") return showGames(av, MODE_PAGE1);
+        if (msg == "Two samples")
         {
-            shoutScore("c", "test-alice", "Test Alice", 5100, av);
-            shoutScore("c", "test-bob", "Test Bob", 4200, av);
-            closeDlg();
+            shoutOne(av, "test-alice", "Test Alice", 5100);
+            shoutOne(av, "test-bob", "Test Bob", 4200);
+            return showAction(av);
+        }
+        if (msg == "As me" && isWins(gGame))
+        {
+            shoutOne(av, (string)av, myName(av), 1);
+            return showAction(av);
+        }
+        if (msg == "As me")
+        {
+            listenFor(av, MODE_SCORE);
+            llTextBox(av, "Your " + gameLabel(gGame) + " test score:", gDlgCh);
             return TRUE;
         }
-        if (msg == "H&F sample")
-        {
-            shoutScore("h", "test-cara", "Test Cara", 18200, av);
-            shoutScore("h", "test-dan", "Test Dan", 15100, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "Samba sample")
-        {
-            shoutScore("s", "test-sam", "Test Sam", 12500, av);
-            shoutScore("s", "test-sue", "Test Sue", 11800, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "Bolivia sample")
-        {
-            shoutScore("b", "test-ben", "Test Ben", 14200, av);
-            shoutScore("b", "test-bea", "Test Bea", 13100, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "Rummy sample")
-        {
-            shoutScore("r", "test-rue", "Test Rue", 320, av);
-            shoutScore("r", "test-ray", "Test Ray", 280, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "Rooster sample")
-        {
-            shoutScore("t", "test-rox", "Test Rox", 210, av);
-            shoutScore("t", "test-rio", "Test Rio", 185, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "More samples…") return showMore(av);
-        if (msg == "Me · Canasta")
-        {
-            gGame = "c";
-            return openText(av, 2, "Your Canasta test score (integer):");
-        }
-        if (msg == "Custom…")
-        {
-            return openText(av, 3, "Enter:\ngame|Name|score\nor\ngame|uuid|Name|score\n\ngame = c,h,s,b,r,t,i,o,p,y,w");
-        }
-        return showRoot(av);
+        return showAction(av);
     }
-    if (gDlgMode == 4)
+    if (gDlgMode == MODE_SCORE)
     {
-        if (msg == "Back") return showRoot(av);
-        if (msg == "Ichi sample")
-        {
-            shoutScore("i", "test-ivy", "Test Ivy", 420, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "Skippo sample")
-        {
-            shoutScore("o", "test-sky", "Test Sky", 375, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "Phase It sample")
-        {
-            shoutScore("p", "test-pip", "Test Pip", 95, av);
-            closeDlg();
-            return TRUE;
-        }
-        if (msg == "Yotsy sample")
-        {
-            shoutScore("y", "test-yew", "Test Yew", 268, av);
-            closeDlg();
-            return TRUE;
-        }
-        return showMore(av);
+        shoutOne(av, (string)av, myName(av), (integer)llStringTrim(msg, STRING_TRIM));
+        return showAction(av);
     }
-    if (gDlgMode == 2)
-    {
-        integer sc = (integer)llStringTrim(msg, STRING_TRIM);
-        string nm = llGetDisplayName(av);
-        if (nm == "") nm = llKey2Name(av);
-        shoutScore(gGame, (string)av, nm, sc, av);
-        closeDlg();
-        return TRUE;
-    }
-    if (gDlgMode == 3)
-    {
-        list parts = llParseStringKeepNulls(msg, ["|"], []);
-        integer pn = llGetListLength(parts);
-        string game = "c";
-        string uid = "";
-        string nm = "";
-        integer sc = 0;
-        if (pn >= 4)
-        {
-            game = llToLower(llStringTrim(llList2String(parts, 0), STRING_TRIM));
-            uid = llStringTrim(llList2String(parts, 1), STRING_TRIM);
-            nm = llList2String(parts, 2);
-            sc = (integer)llList2String(parts, 3);
-        }
-        else if (pn >= 3)
-        {
-            game = llToLower(llStringTrim(llList2String(parts, 0), STRING_TRIM));
-            nm = llList2String(parts, 1);
-            sc = (integer)llList2String(parts, 2);
-            uid = llToLower(cleanName(nm));
-        }
-        else
-        {
-            llRegionSayTo(av, 0, "Bad format. Use game|Name|score");
-            return showRoot(av);
-        }
-        if (llStringLength(game) > 1) game = llGetSubString(game, 0, 0);
-        if (game == "") game = "c";
-        shoutScore(game, uid, nm, sc, av);
-        closeDlg();
-        return TRUE;
-    }
-    closeDlg();
-    return TRUE;
+    return closeDlg();
 }
 
 default
 {
     state_entry()
     {
-        llOwnerSay("Canasta score test: touch for shout menu (channel " + (string)SCORE_CH + ").");
+        llOwnerSay("Scoreboard test: touch for the menu.");
     }
 
     on_rez(integer p)
@@ -248,10 +171,10 @@ default
         key av = llDetectedKey(0);
         if (!canUse(av))
         {
-            llRegionSayTo(av, 0, "Score test: owner or super-user only.");
+            llRegionSayTo(av, 0, "Scoreboard test: owner or super-user only.");
             return;
         }
-        showRoot(av);
+        showGames(av, MODE_PAGE1);
     }
 
     listen(integer ch, string name, key id, string msg)

@@ -1,44 +1,60 @@
 # Parlor scoreboard (MOAP)
 
-A wall panel near the tables. It **hears** finished games, stores high scores, and draws the list on **media** (same GitHub Pages app as the HUD). No Furware letters. Game / range / period controls are on the page.
+A wall panel near the tables. It **hears** finished matches, stores the boards, and draws them on **media** (same GitHub Pages app as the HUD). Game, range and period buttons are on the page.
 
 ## What it stores
 
-Each seated **human**’s score at **match end** (not after every hand). Computers are skipped. If you already have an entry, only a **higher** score replaces it. Top **10** per board.
+Results count at **match end** (not after every hand). Computers are never listed. Each board shows the top **10**.
 
-Boards are **separate** by one-letter game code (different score scales must not mix).
+- **High-score boards** keep each player's best score in one match. Solo games count.
+- **Win boards** count matches won. A win counts only if at least one real person lost, so solo games, and two people partnered against bots, do not count. If an opponent leaves and a bot takes over, the win still counts.
 
-| Code | Board |
-|------|--------|
-| `c` | Classic Canasta |
-| `h` | Hand & Foot |
-| `s` | Samba |
-| `b` | Bolivia |
-| `r` | Rummy |
-| `t` | Rooster family (Hearts, Rooster, Spades, Euchre, Oh Hell) |
-| `i` | Ichi |
-| `o` | Skippo |
-| `p` | Phase It |
-| `y` | Yotsy |
+| Code | Board | Ranks |
+|------|--------|-------|
+| `c` | Classic Canasta | High score |
+| `h` | Hand & Foot | High score |
+| `s` | Samba | High score |
+| `b` | Bolivia | High score |
+| `y` | Yotsy | High score |
+| `m` | Code Master (solo only, code-breaking points) | High score |
+| `r` | Rummy | Wins |
+| `t` | Trick Games (Hearts, Rooster, Spades, Euchre, Oh Hell) | Wins |
+| `i` | Ichi | Wins |
+| `o` | Skippo | Wins |
+| `p` | Phase It | Wins |
+| `w` | Row! Sham! Bo! | Wins |
+| `f` | Battle Fleet | Wins |
+| `v` | Warfront | Wins |
+| `g` | Greedy | Wins |
+| `x` | Hit, Stay | Wins |
+
+The letters and the split live in `src/sl/scoresApi.ts` and in `GAMES` / `WIN_GAMES` in the scoreboard scripts. Keep them the same.
 
 | Board | Where | Window |
 |--------|--------|---------|
 | This parlor · Weekly / Monthly / Lifetime | Linkset Data on the scoreboard prim | Calendar week (Mon-aligned Unix week) / calendar month / forever |
 | Network · Weekly / Monthly / Lifetime | Experience Key-Value | Same windows, shared by every scoreboard compiled with that Experience |
 
-Experience keys are `cn.sc.<code>.*` (e.g. `cn.sc.t.w.…` for Rooster weekly). Older unscoped `cn.sc.w.*` / `cn.sc.m.*` / `cn.sc.l` keys are still **read as a fallback** into the Canasta Network boards when the scoped Canasta key is empty. New writes always use the scoped keys.
+Experience keys are `cn.sc.<code>.*` (e.g. `cn.sc.t.w.…` for Trick Games weekly). Rows are `uid~name~score`, or `uid~name~wins~time` on win boards. Win boards store more rows than they show (20 parlor, 40 network) so new players can build up wins. The time stops one win being counted twice when several scoreboards hear it.
 
 ## Table side (shout)
 
-Drop the matching `*_Scores.lsl` in each **game table** linkset (root is fine). Compile **Mono**. The scoreboard is a **separate, unlinked** object. At `GAME_OVER` the table **`llShout`s** (100 m) one line per seated human:
+The HUD works out the result (`src/sl/matchResult.ts`) and sends it to the table once per match:
 
 ```
-CN_SCORE|t|<avatar-uuid>|Bandor Tyrell|8441
+RESULT|<code>|<s or w>|<id>|<seat>:<value>,<seat>:<value>
 ```
 
-on channel **`-18475021`**. Game code is a **one-letter** token from the HUD’s `GAME_OVER|…|<code>` pipe. Scores scripts pass that letter through (first `a–z` / `0–9` character; empty → the family default). Same channel is hard-coded in the scoreboard script. Place the panel within shout range of the tables.
+`Parlor_Scores.lsl` in the hub table (Mono, root is fine) matches seats to avatars and **`llShout`s** (100 m) one line per person on channel **`-18475021`**:
 
-**Update the wall scoreboard** (Core + Http + Admin) when adding new letters. An old Http script maps unknown letters to Canasta and would mix scores.
+```
+CN_SCORE|y|<avatar-uuid>|Bandor Tyrell|268
+CN_WIN|g|<avatar-uuid>|Bandor Tyrell|<unix time>
+```
+
+The scoreboard is a **separate, unlinked** object. It ignores a score for a win board and a win for a high-score board. Older single-game tables with their own `*_Scores.lsl` still work for the Canasta family and Yotsy; for the win boards, put `Parlor_Scores.lsl` in the table instead of the old script.
+
+**Updating from an older version:** replace all three scoreboard scripts (Core compiled with your Experience, Http, Admin) and `Parlor_Scores.lsl` in each table. Saved Canasta, Hand & Foot, Samba and Bolivia scores are kept.
 
 ## Scoreboard object (3-prim linkset)
 
@@ -58,7 +74,7 @@ HTTP-IN and MoAP live in the thin **Http** script so JSONP has enough Mono heap.
 4. Touch the **gear** (owner or super-user) for admin menus — not the MoAP screen.
 5. After editing scripts: drop/reset **both** Core and Http on the frame (Http owns the URL the MoAP page calls).
 
-The MoAP page has a **game dropdown**, plus **This parlor** / **Network**, and **Weekly** / **Monthly** / **Lifetime**. Spectators use the screen; admins use the gear. Network numbers refresh from Experience every few seconds.
+The MoAP page has a **button for each game**, plus **This parlor** / **Network**, and **Weekly** / **Monthly** / **Lifetime**. Spectators use the screen; admins use the gear. The board on screen refreshes from Experience every few seconds; the others take turns over a few minutes.
 
 Bump `public/asset-rev.txt` when Pages deploys so MoAP reloads **without** recompiling scripts. Script `PAGE_ASSET_REV` values are fallbacks only.
 
@@ -74,11 +90,11 @@ The MoAP page **caches** the last successful parlor/network snapshot in the view
 | **Object owner** | Clear / remove / set | Refresh cache only — no writes |
 | Everyone else | No menu | No menu |
 
-Menus: Local or Network → game (two pages) → period (or all periods) → Clear board / Remove player / Set score. Set score text box: `Name|score` or `uuid|Name|score`. Admin set/remove bypasses the normal “keep higher only” rule.
+Menus: Local or Network → game (two pages) → period (or all periods) → Clear board / Remove player / Set score (or Set wins). Text box: `Name|number` or `uuid|Name|number`. Admin set/remove bypasses the normal “keep higher only” rule.
 
 ## Test shouter
 
-Drop `lsl/Canasta_Score_Test.lsl` on any nearby prim (owner or super-user). Touch for sample shouts, “me” scores, or a custom `game|Name|score` line. Stay within **100 m** of the scoreboard. Remove the prim when you are done testing.
+Drop `lsl/Canasta_Score_Test.lsl` on any nearby prim (owner or super-user). Touch, pick a game, then send two samples or a result as yourself. Samples also reach the Network boards, so remove them from the gear menu afterwards. Stay within **100 m** of the scoreboard. Remove the prim when you are done testing.
 
 ## Placement
 

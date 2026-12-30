@@ -12,13 +12,39 @@ export type ScoreBundle = {
   l: ScoreRow[]
 }
 
-/**
- * One-letter boards (must match Canasta_Scoreboard_Http knownGame):
- * c/h/s/b Canasta family · r Rummy · t Rooster · i Ichi · o Skippo · p Phase It · y Yotsy · w Row! Sham! Bo!
- */
-export type ScoreGame = 'c' | 'h' | 's' | 'b' | 'r' | 't' | 'i' | 'o' | 'p' | 'y' | 'w'
+/** One-letter boards. The scoreboard scripts use the same letters and the same split (GAMES / WIN_GAMES). */
+const HIGH_SCORE_LABELS = {
+  c: 'Canasta',
+  h: 'Hand & Foot',
+  s: 'Samba',
+  b: 'Bolivia',
+  y: 'Yotsy',
+  m: 'Code Master',
+} as const
 
-export const SCORE_GAMES: ScoreGame[] = ['c', 'h', 's', 'b', 'r', 't', 'i', 'o', 'p', 'y', 'w']
+const WINS_LABELS = {
+  r: 'Rummy',
+  t: 'Trick Games',
+  i: 'Ichi',
+  o: 'Skippo',
+  p: 'Phase It',
+  w: 'Row! Sham! Bo!',
+  f: 'Battle Fleet',
+  v: 'Warfront',
+  g: 'Greedy',
+  x: 'Hit, Stay',
+} as const
+
+export type ScoreGame = keyof typeof HIGH_SCORE_LABELS | keyof typeof WINS_LABELS
+
+export const HIGH_SCORE_GAMES = Object.keys(HIGH_SCORE_LABELS) as ScoreGame[]
+export const WINS_GAMES = Object.keys(WINS_LABELS) as ScoreGame[]
+export const SCORE_GAMES: ScoreGame[] = [...HIGH_SCORE_GAMES, ...WINS_GAMES]
+
+/** Boards that rank matches won. The rest rank the best single score. */
+export function isWinsGame(g: ScoreGame): boolean {
+  return g in WINS_LABELS
+}
 
 export type ScoreGames = Record<ScoreGame, ScoreBundle>
 
@@ -72,30 +98,7 @@ export function isScoreGame(raw: unknown): raw is ScoreGame {
 }
 
 export function scoreGameLabel(g: ScoreGame): string {
-  switch (g) {
-    case 'h':
-      return 'Hand & Foot'
-    case 's':
-      return 'Samba'
-    case 'b':
-      return 'Bolivia'
-    case 'r':
-      return 'Rummy'
-    case 't':
-      return 'Rooster'
-    case 'i':
-      return 'Ichi'
-    case 'o':
-      return 'Skippo'
-    case 'p':
-      return 'Phase It'
-    case 'y':
-      return 'Yotsy'
-    case 'w':
-      return 'Row! Sham! Bo!'
-    default:
-      return 'Canasta'
-  }
+  return { ...HIGH_SCORE_LABELS, ...WINS_LABELS }[g]
 }
 
 /** Full empty boards (initial UI state). */

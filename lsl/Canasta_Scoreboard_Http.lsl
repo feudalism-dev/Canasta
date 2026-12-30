@@ -1,6 +1,7 @@
 // Canasta — scoreboard HTTP-IN + MoAP (thin; keeps FreeMemory high for JSONP).
 // Drop on the FRAME (root) with Canasta_Scoreboard.lsl. Compile: Mono.
-// Core (storage/XP) talks via link 93004: REFRESH | REPAINT
+// Core (storage/XP) talks via link 93004: REFRESH | REPAINT. This script tells it which game
+// is on screen via 93005, so that board refreshes from the network first.
 
 integer MEDIA_FACE = 0;
 integer MEDIA_W = 1024;
@@ -11,6 +12,10 @@ float CAP_RETRY_SEC = 8.0;
 integer CAP_REFRESH_SEC = 21600;
 integer CAP_SILENCE_SEC = 90;
 integer HTTP_CMD = 93004;
+integer VIEW_CMD = 93005;
+integer SHOW_ROWS = 10;
+// Same letters as Canasta_Scoreboard.lsl.
+string GAMES = "chsbymrtiopwfvgx";
 string SCREEN_NAME = "screen";
 
 string gCapUrl = "";
@@ -26,6 +31,8 @@ integer gCapRetry = 0;
 integer gCapRefreshAt = 0;
 integer gCapPending = FALSE;
 integer gLastClientAt = 0;
+string gViewGame = "";
+integer gViewSentAt = 0;
 
 integer effectiveRev()
 {
@@ -92,28 +99,6 @@ string monthId()
     return llGetSubString(llGetTimestamp(), 0, 6);
 }
 
-rotateLocal()
-{
-    string wk = weekId();
-    string mk = monthId();
-    if (llLinksetDataRead("lwk") != wk)
-    {
-        llLinksetDataWrite("lcw", "");
-        llLinksetDataWrite("lhw", "");
-        llLinksetDataWrite("lsw", "");
-        llLinksetDataWrite("lbw", "");
-        llLinksetDataWrite("lwk", wk);
-    }
-    if (llLinksetDataRead("lmk") != mk)
-    {
-        llLinksetDataWrite("lcm", "");
-        llLinksetDataWrite("lhm", "");
-        llLinksetDataWrite("lsm", "");
-        llLinksetDataWrite("lbm", "");
-        llLinksetDataWrite("lmk", mk);
-    }
-}
-
 string jsonEscape(string s)
 {
     if (llSubStringIndex(s, "\\") < 0 && llSubStringIndex(s, "\"") < 0 && llSubStringIndex(s, "\n") < 0)
@@ -134,6 +119,7 @@ appendRowsJson(string packed)
     gJson += "[";
     integer i;
     integer n = llGetListLength(recs);
+    if (n > SHOW_ROWS) n = SHOW_ROWS;
     integer wrote = 0;
     for (i = 0; i < n; i++)
     {
@@ -162,27 +148,8 @@ appendBundleJson(integer isLocal, string game)
     gJson += "}";
 }
 
-integer knownGame(string game)
-{
-    // c/h/s/b Canasta family · r Rummy · t Rooster · i Ichi · o Skippo · p Phase It · y Yotsy · w Row! Sham! Bo!
-    if (game == "c") return TRUE;
-    if (game == "h") return TRUE;
-    if (game == "s") return TRUE;
-    if (game == "b") return TRUE;
-    if (game == "r") return TRUE;
-    if (game == "t") return TRUE;
-    if (game == "i") return TRUE;
-    if (game == "o") return TRUE;
-    if (game == "p") return TRUE;
-    if (game == "y") return TRUE;
-    if (game == "w") return TRUE;
-    return FALSE;
-}
-
 buildGameJson(string game)
 {
-    if (!knownGame(game)) game = "c";
-    rotateLocal();
     gJson = "{\"ok\":true,\"week\":\"" + weekId() + "\",\"month\":\"" + monthId()
         + "\",\"game\":\"" + game + "\",\"local\":{\"" + game + "\":";
     appendBundleJson(TRUE, game);
@@ -398,8 +365,14 @@ default
         gLastClientAt = llGetUnixTime();
         string qs = llGetHTTPHeader(id, "x-query-string");
         string game = qparam(qs, "game");
-        if (game == "") game = "c";
+        if (llStringLength(game) != 1 || llSubStringIndex(GAMES, game) < 0) game = "c";
         // Core owns Experience refresh; HTTP only serves current LSD snapshot.
+        if (game != gViewGame || llGetUnixTime() - gViewSentAt >= 10)
+        {
+            gViewGame = game;
+            gViewSentAt = llGetUnixTime();
+            llMessageLinked(LINK_THIS, VIEW_CMD, game, NULL_KEY);
+        }
         sendJsonp(id, qparam(qs, "cb"), game);
     }
 }
