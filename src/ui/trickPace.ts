@@ -9,6 +9,8 @@ export type FinishedTrick = {
   cards: PlayedCard[]
   winnerSeat: number
   note: string
+  /** Points the trick gave its winner (Rooster counters, including the nest on the last trick; Hearts penalties). */
+  points: number
 }
 
 /**
@@ -39,6 +41,7 @@ export function finishedTrick(prev: TrickState, next: TrickState): FinishedTrick
       cards: prev.trick,
       winnerSeat: next.players[next.trickLeader]?.seat ?? next.trickLeader,
       note: next.lastTrickNote ?? '',
+    points: trickPoints(prev, next),
     }
   }
   if (!last) return null
@@ -47,7 +50,14 @@ export function finishedTrick(prev: TrickState, next: TrickState): FinishedTrick
     cards: [...prev.trick, last],
     winnerSeat: next.players[next.trickLeader]?.seat ?? next.trickLeader,
     note: next.lastTrickNote ?? '',
+    points: trickPoints(prev, next),
   }
+}
+
+function trickPoints(prev: TrickState, next: TrickState): number {
+  if (prev.config.variant !== 'rooster' && prev.config.variant !== 'hearts') return 0
+  const i = next.trickLeader
+  return Math.max(0, (next.players[i]?.takenThisHand ?? 0) - (prev.players[i]?.takenThisHand ?? 0))
 }
 
 export function prefersReducedMotion(): boolean {

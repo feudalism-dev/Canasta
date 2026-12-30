@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { SUITS, suitGlyph, type Suit } from '../core/cards'
 import { pumpTrickBots } from '../ai/trickBot'
 import { applyTrickMove, legalPlays } from '../core/trick/rules'
 import { sortTrickHand } from '../core/trick/deck'
+import { effectiveSuit } from '../core/trick/euchreRules'
 import { legalOhHellBids } from '../core/trick/ohHellRules'
 import {
   ROOSTER_BID_STEP,
@@ -29,6 +30,7 @@ import {
   prefersReducedMotion,
   type FinishedTrick,
 } from './trickPace'
+import { handResult, matchResult, plain, signed, teamBid, teamTricks } from './trickResults'
 import '../styles/trick.css'
 
 export type TrickBoardController = {
@@ -83,24 +85,19 @@ function slotOf(index: number, localIndex: number, n: number): Slot {
 }
 
 function cardName(card: Card, rooster: boolean): string {
-  if (!rooster) return `${card.rank} of ${card.suit}`
+  if (!rooster) return card.suit === 'J' ? card.rank : `${card.rank} of ${SUIT_NAME[card.suit]}`
   if (isRoosterBird(card)) return 'Bird'
   return `${roosterFaceLabel(card)} ${roosterColorLabel(card)}`
 }
 
-function trumpText(state: TrickState): string {
-  const trump = state.trump
-  if (!trump || trump === 'J') return ''
-  if (state.config.variant === 'rooster') return ROOSTER_COLOR[trump]
-  return `${suitGlyph(trump)}`
-}
+const SUIT_NAME: Record<Exclude<Suit, 'J'>, string> = { C: 'Clubs', D: 'Diamonds', H: 'Hearts', S: 'Spades' }
 
 export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
   const [tick, setTick] = useState(0)
   const [fallback, setFallback] = useState<TrickState | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [err, setErr] = useState('')
-  const [aiThinking, setAiThinking] = useState(false)
+  const [, setAiThinking] = useState(false)
   const [handOrder, setHandOrder] = useState<string[]>([])
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const [bidPick, setBidPick] = useState(ROOSTER_MIN_BID)
@@ -156,7 +153,6 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
   void tick
   const live = controller?.state ?? fallback
   const localIndex = controller?.localIndex ?? 0
-  const thinking = controller?.aiThinking ?? aiThinking
 
   useEffect(() => {
     return () => {
@@ -200,7 +196,8 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
         return
       }
       const grew = Boolean(from && next.trick.length > from.trick.length)
-      const wait = grew ? Math.max(0, stepMs - (Date.now() - lastShow.current)) : 0
+      const mine = from?.current === localIndex
+      const wait = grew && !mine ? Math.max(0, stepMs - (Date.now() - lastShow.current)) : 0
       if (wait > 0) {
         busy.current = true
         queue.current.unshift(next)
@@ -216,10 +213,12 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
       if (queue.current.length) drain()
     }
     drain()
-  }, [live, tick])
+  }, [live, tick, localIndex])
 
   const state = shown ?? live
   const holding = Boolean(hold)
+  // Moves are only open once the table has caught up with the game
+  const caughtUp = !live || !state || live === state || stamp(live) === stamp(state)
   const you = state?.players[localIndex]
   const game = state?.config.variant ?? variant
   const isRooster = game === 'rooster'
@@ -232,6 +231,7 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
     state &&
       you &&
       !holding &&
+      caughtUp &&
       state.current === localIndex &&
       state.phase !== 'roundEnd' &&
       state.phase !== 'matchEnd',
@@ -268,8 +268,18 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
     playYourTurnBell()
   }, [yourTurn, state])
 
+  const shownStamp = state ? stamp(state) : ''
+  useEffect(() => {
+    setErr('')
+  }, [shownStamp])
+  useEffect(() => {
+    if (!err) return
+    const t = window.setTimeout(() => setErr(''), 2600)
+    return () => window.clearTimeout(t)
+  }, [err])
+
   const play = (move: TrickMove) => {
-    if (holding) return
+    if (holding || !caughtUp) return
     if (controller) {
       const res = controller.submit(move)
       if (!res.ok) setErr(res.error)
@@ -352,119 +362,407 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
   if (!state || !you) {
     return (
       <div className="tk-root">
-        <p>Dealing…</p>
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Quit to Menu
-        </button>
+        <p className="tk-banner">Dealing…</p>
       </div>
     )
   }
 
   const n = state.players.length
   const cardsOnTable: PlayedCard[] = hold ? hold.cards : state.trick
-  const trump = trumpText(state)
   const roosterBids = isRooster && state.phase === 'bid' ? suggestedBids(state) : []
+  const minBid = roosterBids[0] ?? ROOSTER_MIN_BID
   const ohHellBids = isOhHell && state.phase === 'bid' ? legalOhHellBids(state) : []
-  const prompt = tablePrompt({
-    state,
-    hold,
-    yourTurn,
-    canPass,
-    thinking,
-    isRooster,
-    isSpades,
-    isEuchre,
-    isOhHell,
-  })
+  const auction = state.phase === 'bid' || state.phase === 'nest' || state.phase === 'trump'
+  const over = (roundOver || matchOver) && !holding
+  const nameOf = (i: number) => (i === localIndex ? 'You' : state.players[i]?.name ?? 'Someone')
+  const suitName = (suit: Suit) => (suit === 'J' ? '' : isRooster ? ROOSTER_COLOR[suit] : SUIT_NAME[suit])
+  const mustBid = isRooster && state.bidAmount === 0 && state.bidPassed.filter((p, i) => i !== localIndex && p).length >= 3
+  const winnerIdx = hold ? state.players.findIndex((p) => p.seat === hold.winnerSeat) : -1
+  const winnerOurs =
+    winnerIdx === localIndex || (isPartners && winnerIdx >= 0 && teamOfIndex(winnerIdx) === teamOfIndex(localIndex))
+
+  const suitMark = (suit: Suit) => (
+    <i className={`tk-suit is-${isRooster ? 'rk' : 'fr'}-${suit}`} aria-hidden>
+      {isRooster ? '' : suitGlyph(suit)}
+    </i>
+  )
+
+  const banner = (() => {
+    if (hold) {
+      const tricks = state.tricksTaken[winnerIdx] ?? 0
+      const bid = state.playerBids[winnerIdx]
+      const gain = hold.points
+        ? `+${hold.points} ${hold.points === 1 ? 'point' : 'points'}`
+        : isRooster || game === 'hearts'
+          ? 'No points'
+          : bid != null
+          ? `${tricks} of ${bid || (isSpades ? 'nil' : 0)} bid`
+          : `${tricks} ${tricks === 1 ? 'trick' : 'tricks'}`
+      return (
+        <>
+          <strong>{winnerIdx === localIndex ? 'You take the trick' : `${nameOf(winnerIdx)} takes the trick`}</strong>
+          <b>{gain}</b>
+        </>
+      )
+    }
+    if (err) return <strong>{err}</strong>
+    return <strong>{tablePrompt({ state, yourTurn, canPass, mustBid, mustFollow: legal.size < you.hand.length })}</strong>
+  })()
+  const wonTone =
+    game === 'hearts'
+      ? winnerIdx === localIndex && hold?.points
+        ? ' is-theirs'
+        : ' is-even'
+      : winnerOurs
+        ? ' is-ours'
+        : ' is-theirs'
+  const bannerTone = hold ? wonTone : err ? ' is-error' : yourTurn || canPass ? ' is-turn' : ''
+
+  const seatStat = (i: number): { big: string; small: string } => {
+    const tricks = state.tricksTaken[i] ?? 0
+    const bid = state.playerBids[i]
+    if (state.phase === 'bid') {
+      if (isSpades || isOhHell) {
+        return bid == null ? { big: '', small: 'yet to bid' } : { big: bid === 0 && isSpades ? 'Nil' : String(bid), small: 'bid' }
+      }
+      if (state.bidPassed[i]) return { big: 'Passed', small: '' }
+      if (isRooster && state.bidderIndex === i && state.bidAmount) return { big: String(state.bidAmount), small: 'high bid' }
+      return { big: '', small: isRooster && state.bidAmount ? 'still in' : 'yet to bid' }
+    }
+    if (state.phase === 'nest' || state.phase === 'trump') {
+      if (state.bidderIndex !== i) return { big: '', small: isEuchre ? '' : 'Passed' }
+      return isEuchre ? { big: 'Called', small: 'trump' } : { big: String(state.bidAmount), small: 'winning bid' }
+    }
+    if (state.alone && state.bidderIndex != null && i === (state.bidderIndex + 2) % 4) return { big: 'Out', small: 'this hand' }
+    if (isSpades || isOhHell) return { big: `${tricks} / ${bid === 0 && isSpades ? 'nil' : bid ?? 0}`, small: 'won / bid' }
+    if (game === 'hearts') return { big: String(state.players[i]!.takenThisHand), small: 'pts this hand' }
+    return { big: String(tricks), small: tricks === 1 ? 'trick' : 'tricks' }
+  }
 
   const seat = (index: number) => {
     const p = state.players[index]!
     const slot = slotOf(index, localIndex, n)
-    const partner = isPartners && index !== localIndex && teamOfIndex(index) === teamOfIndex(localIndex)
     const theirTurn = !holding && !roundOver && !matchOver && state.phase !== 'pass' && state.current === index
-    const bid = state.playerBids[index]
+    const partner = isPartners && index !== localIndex && teamOfIndex(index) === teamOfIndex(localIndex)
+    const stat = seatStat(index)
+    const tags = [
+      partner ? 'Partner' : '',
+      auction && state.dealer === index ? 'Dealer' : '',
+      !auction && isPartners && !isSpades && state.bidderIndex === index ? (isEuchre ? 'Maker' : 'Bidder') : '',
+    ].filter(Boolean)
     return (
-      <div key={p.id} className={`tk-seat is-${slot}${theirTurn ? ' is-turn' : ''}${index === localIndex ? ' is-you' : ''}`}>
-        <strong>{index === localIndex ? 'You' : p.name}</strong>
-        <span>
-          Score {p.score}
-          {partner ? ' · partner' : ''}
-          {` · ${p.hand.length} cards`}
+      <div
+        key={p.id}
+        className={`tk-seat is-${slot}${theirTurn ? ' is-turn' : ''}${winnerIdx === index ? ' is-winner' : ''}`}
+      >
+        <strong>{nameOf(index)}</strong>
+        <span className="tk-stat">
+          {stat.big ? <b>{stat.big}</b> : null}
+          {stat.small ? <small>{stat.small}</small> : null}
         </span>
-        <em>
-          {bid != null ? `Bid ${bid === 0 && isSpades ? 'nil' : bid} · ` : ''}
-          {state.tricksTaken[index] ?? 0} {(state.tricksTaken[index] ?? 0) === 1 ? 'trick' : 'tricks'}
-          {isRooster && (state.phase === 'play' || roundOver) ? ` · team ${state.teamTaken[teamOfIndex(index)]}` : ''}
-        </em>
+        {isPartners || index === localIndex ? null : (
+          <span className="tk-total">
+            Score <b>{p.score}</b>
+          </span>
+        )}
+        {theirTurn || tags.length ? (
+          <span className="tk-tags">
+            {theirTurn ? <em className="is-turn">{index === localIndex ? 'Your turn' : 'Turn'}</em> : null}
+            {tags.map((t) => (
+              <em key={t}>{t}</em>
+            ))}
+          </span>
+        ) : null}
       </div>
     )
   }
 
-  return (
-    <div className={`tk-root${yourTurn || canPass ? ' is-your-turn' : ''}${holding ? ' is-holding' : ''}`}>
-      <header className="tk-rail">
-        <button type="button" className="btn ghost" onClick={onExit}>
-          Leave
-        </button>
-        <div className="tk-title">
-          <h2>{trickVariantLabel(game)}</h2>
-          <p>
-            Hand {state.round}
-            {state.bidAmount ? ` · bid ${state.bidAmount}` : ''}
-            {trump ? ` · trump ${trump}` : ''}
-            {isSpades ? (state.heartsBroken ? ' · spades open' : ' · spades locked') : ''}
-            {game === 'hearts' ? (state.heartsBroken ? ' · hearts open' : ' · hearts locked') : ''}
-            {isOhHell ? ` · ${state.handSize} cards` : ''}
-            {state.config.playTo != null ? ` · to ${state.config.playTo}` : ''}
-            {isPartners ? ' · partners across' : ''}
-          </p>
-        </div>
-      </header>
+  const teamPanel = (team: 0 | 1) => {
+    const ours = teamOfIndex(localIndex) === team
+    const bidding = state.bidderIndex != null && teamOfIndex(state.bidderIndex) === team
+    let line = ''
+    if (isRooster && !auction) line = bidding ? `Took ${state.teamTaken[team]} · bid ${state.bidAmount}` : `Took ${state.teamTaken[team]}`
+    if (isEuchre && !auction) {
+      const won = teamTricks(state, team)
+      line = `${won} ${won === 1 ? 'trick' : 'tricks'}${bidding ? ' · needs 3' : ''}`
+    }
+    if (isSpades) {
+      line = auction ? `${state.bags[team]} bags` : `${teamTricks(state, team)} of ${teamBid(state, team)} · ${state.bags[team]} bags`
+    }
+    const need = isRooster ? state.bidAmount : isEuchre ? 3 : teamBid(state, team)
+    const got = isRooster ? state.teamTaken[team] : teamTricks(state, team)
+    const meter = !auction && need > 0 && (isSpades || bidding)
+    return (
+      <div className={`tk-team${ours ? ' is-ours' : ''}`}>
+        <span>{ours ? 'Your team' : 'Opponents'}</span>
+        <b>{plain(state.players[team]!.score)}</b>
+        <small>{line || `Playing to ${state.config.playTo}`}</small>
+        {meter ? (
+          <i className={`tk-meter${got >= need ? ' is-full' : ''}`} aria-hidden>
+            <i style={{ width: `${Math.min(100, (got / need) * 100)}%` }} />
+          </i>
+        ) : null}
+      </div>
+    )
+  }
 
-      <div className="tk-table">
-        {state.players.map((_, i) => (i === localIndex ? null : seat(i)))}
-        <div className="tk-well" aria-label="Trick">
-          {cardsOnTable.length === 0 && !hold ? (
-            <p className="tk-well-wait">{state.phase === 'play' ? (state.lastTrickNote || 'Lead') : ''}</p>
+  const contract = (() => {
+    if (state.trump && state.trump !== 'J') {
+      return (
+        <div className="tk-trump">
+          {suitMark(state.trump)}
+          <span>
+            <small>Trump</small>
+            <b>{suitName(state.trump)}</b>
+          </span>
+        </div>
+      )
+    }
+    if (game === 'hearts') {
+      return (
+        <div className="tk-trump">
+          {suitMark('H')}
+          <span>
+            <small>Hearts</small>
+            <b>{state.heartsBroken ? 'Broken' : 'Not broken'}</b>
+          </span>
+        </div>
+      )
+    }
+    return (
+      <div className="tk-trump">
+        <span>
+          <small>Trump</small>
+          <b>Not named</b>
+        </span>
+      </div>
+    )
+  })()
+
+  const upCard = isEuchre ? state.nest[0] : undefined
+  const suitButtons = (suits: readonly Suit[]) => (
+    <div className="tk-suits">
+      {suits.map((suit) => (
+        <button key={suit} type="button" className="tk-suit-btn" onClick={() => play({ t: 'nameTrump', suit })}>
+          {suitMark(suit)}
+          {suitName(suit)}
+        </button>
+      ))}
+    </div>
+  )
+
+  const stage = () => {
+    if (state.phase === 'pass') {
+      return (
+        <div className="tk-stage">
+          <h3>Pass {passDirectionLabel(state.passDirection)}</h3>
+          {canPass ? (
+            <>
+              <p className="tk-count">{selected.length} of 3 chosen</p>
+              <button type="button" className="tk-btn is-primary" disabled={selected.length !== 3} onClick={() => play({ t: 'pass', cardIds: selected })}>
+                Pass cards
+              </button>
+            </>
           ) : (
-            cardsOnTable.map((t) => {
-              const idx = state.players.findIndex((p) => p.seat === t.seat)
-              const slot = slotOf(idx < 0 ? 0 : idx, localIndex, n)
-              const won = Boolean(hold && t.seat === hold.winnerSeat)
-              return (
-                <div key={t.card.id} className={`tk-played is-${slot}${won ? ' is-winner' : ''}`}>
-                  <span>{state.players[idx]?.name ?? ''}</span>
-                  <CardView card={t.card} size="lg" palette={palette} />
-                </div>
-              )
-            })
+            <p>Waiting for the others.</p>
           )}
         </div>
+      )
+    }
+
+    if (state.phase === 'nest') {
+      const need = isEuchre ? 1 : ROOSTER_NEST_SIZE
+      return (
+        <div className="tk-stage">
+          <h3>{isEuchre ? 'Dealer discards' : `${nameOf(state.current)} won the bid at ${state.bidAmount}`}</h3>
+          {yourTurn ? (
+            <>
+              <p className="tk-count">
+                {selected.length} of {need} chosen
+              </p>
+              <button
+                type="button"
+                className="tk-btn is-primary"
+                disabled={selected.length !== need}
+                onClick={() => play({ t: 'nestDiscard', cardIds: selected })}
+              >
+                {isEuchre ? 'Discard' : 'Bury cards'}
+              </button>
+            </>
+          ) : null}
+        </div>
+      )
+    }
+
+    if (state.phase === 'trump') {
+      return (
+        <div className="tk-stage">
+          <h3>{yourTurn ? 'Choose trump' : `${nameOf(state.current)} won the bid at ${state.bidAmount}`}</h3>
+          {yourTurn ? suitButtons(SUITS) : null}
+        </div>
+      )
+    }
+
+    if (isRooster) {
+      return (
+        <div className="tk-stage">
+          <h3>{state.bidAmount && state.bidderIndex != null ? `High bid: ${nameOf(state.bidderIndex)}` : 'No bids yet'}</h3>
+          {state.bidAmount ? <p className="tk-big">{state.bidAmount}</p> : null}
+          {yourTurn ? (
+            <>
+              <div className="tk-stepper">
+                <button
+                  type="button"
+                  className="tk-btn"
+                  disabled={bidPick <= minBid}
+                  onClick={() => setBidPick((v) => Math.max(minBid, v - ROOSTER_BID_STEP))}
+                  aria-label="Lower bid"
+                >
+                  −
+                </button>
+                <button type="button" className="tk-btn is-primary" onClick={() => play({ t: 'bid', amount: bidPick })}>
+                  Bid {bidPick}
+                </button>
+                <button
+                  type="button"
+                  className="tk-btn"
+                  disabled={bidPick >= ROOSTER_MAX_BID}
+                  onClick={() => setBidPick((v) => Math.min(ROOSTER_MAX_BID, v + ROOSTER_BID_STEP))}
+                  aria-label="Raise bid"
+                >
+                  +
+                </button>
+              </div>
+              {mustBid ? null : (
+                <button type="button" className="tk-btn" onClick={() => play({ t: 'passBid' })}>
+                  Pass
+                </button>
+              )}
+            </>
+          ) : null}
+        </div>
+      )
+    }
+
+    if (isEuchre) {
+      return (
+        <div className="tk-stage is-euchre">
+          {upCard ? (
+            <div className={`tk-up${state.euchreRound === 2 ? ' is-down' : ''}`}>
+              <CardView card={upCard} size="lg" />
+            </div>
+          ) : null}
+          <div>
+            <h3>{state.euchreRound === 1 ? `${nameOf(state.dealer)} dealt` : 'Name another suit'}</h3>
+            {yourTurn ? (
+              <>
+                {state.euchreRound === 1 ? (
+                  <div className="tk-choices">
+                    <button type="button" className="tk-btn is-primary" onClick={() => play({ t: 'bid', amount: 1 })}>
+                      Order up
+                    </button>
+                    <button type="button" className="tk-btn" onClick={() => play({ t: 'bid', amount: 2 })}>
+                      Go alone
+                    </button>
+                    <button type="button" className="tk-btn" onClick={() => play({ t: 'passBid' })}>
+                      Pass
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {suitButtons(SUITS.filter((s) => s !== upCard?.suit))}
+                    <button type="button" className="tk-btn" onClick={() => play({ t: 'passBid' })}>
+                      Pass
+                    </button>
+                  </>
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
+      )
+    }
+
+    const max = isSpades ? 13 : state.handSize
+    return (
+      <div className="tk-stage">
+        <h3>{yourTurn ? 'How many tricks?' : 'Bidding'}</h3>
+        {yourTurn ? (
+          <div className="tk-numbers" style={{ '--cols': max < 4 ? max + 1 : max < 8 ? 4 : 5 } as CSSProperties}>
+            {Array.from({ length: max + 1 }, (_, amount) => {
+              const allowed = !isOhHell || ohHellBids.includes(amount)
+              return (
+                <button
+                  key={amount}
+                  type="button"
+                  className="tk-btn"
+                  disabled={!allowed}
+                  title={allowed ? undefined : 'The dealer cannot make the bids add up to the hand size'}
+                  onClick={() => play({ t: 'bid', amount })}
+                >
+                  {amount === 0 && isSpades ? 'Nil' : amount}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+        {yourTurn && isOhHell && ohHellBids.length <= max ? (
+          <p>As dealer, you can't make the bids total {state.handSize}.</p>
+        ) : null}
       </div>
+    )
+  }
 
-      <p className="tk-prompt" role="status">
-        {holding ? hold?.note : prompt}
-      </p>
-      {err ? <p className="tk-error">{err}</p> : null}
-
-      {roundOver || matchOver ? (
-        <div className="tk-result">
-          <p>{matchOver ? `${state.players.find((p) => p.id === state.winnerId)?.name ?? 'Winner'} wins the match.` : state.lastHandNote ?? 'Hand over.'}</p>
-          {state.lastHandScores ? (
-            <ul>
-              {state.lastHandScores.map((line) => (
-                <li key={line.playerId}>
-                  {line.name} {line.delta > 0 ? '+' : ''}
-                  {line.delta} · {line.total}
+  const results = () => {
+    const res = handResult(state, localIndex)
+    const match = matchOver ? matchResult(state, localIndex) : null
+    const tone = match ? (match.won ? 'good' : 'bad') : res.tone
+    const canRestart = Boolean(controller?.newMatch || !controller)
+    return (
+      <div className="tk-over" role="dialog" aria-label={match ? 'Match result' : 'Hand result'}>
+        <div className={`tk-card is-${tone}`}>
+          <p className="tk-kicker">
+            {match ? `${trickVariantLabel(game)} · final score` : `Hand ${state.round} result`}
+          </p>
+          <h2>{match ? match.headline : res.headline}</h2>
+          <p className="tk-why">
+            {!match ? res.detail : game === 'hearts' ? `You finished with ${you.score}. Lowest score wins.` : `Last hand: ${res.detail}`}
+          </p>
+          {res.rows.length ? (
+            <ol className={res.rows.length > 2 ? 'is-many' : ''}>
+              {res.rows.map((r) => (
+                <li key={r.key} className={`${r.ours ? 'is-ours' : ''}${r.leader ? ' is-leader' : ''}`}>
+                  <span className="tk-who">
+                    <strong>
+                      {r.name}
+                      {match && r.leader ? <em>Winner</em> : null}
+                    </strong>
+                    <small>{r.detail}</small>
+                  </span>
+                  <span className={`tk-delta${r.delta === 0 ? '' : r.delta < 0 || state.config.scoreAscending ? ' is-down' : ' is-up'}`}>
+                    <b>{signed(r.delta)}</b>
+                    <small>this hand</small>
+                  </span>
+                  <span className="tk-sum">
+                    <b>{plain(r.total)}</b>
+                    <small>total</small>
+                  </span>
                 </li>
               ))}
-            </ul>
+            </ol>
           ) : null}
-          <div className="tk-actions">
+          {!match && state.config.playTo != null ? (
+            <p className="tk-target">
+              {state.config.scoreAscending
+                ? `The match ends when someone reaches ${state.config.playTo}. Lowest score wins.`
+                : `First to ${state.config.playTo} wins the match.`}
+            </p>
+          ) : null}
+          <div className="tk-choices">
             {roundOver ? (
               <button
                 type="button"
-                className="btn primary"
+                className="tk-btn is-primary"
                 onClick={() => {
                   playDealSfx()
                   if (controller) controller.nextHand()
@@ -474,10 +772,10 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
                 Deal next hand
               </button>
             ) : null}
-            {controller?.newMatch || !controller ? (
+            {matchOver && canRestart ? (
               <button
                 type="button"
-                className={matchOver ? 'btn primary' : 'btn secondary'}
+                className="tk-btn is-primary"
                 onClick={() => {
                   playDealSfx()
                   if (controller?.newMatch) controller.newMatch()
@@ -495,13 +793,67 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
                 New match
               </button>
             ) : null}
+            {matchOver ? (
+              <button type="button" className="tk-btn" onClick={onExit}>
+                Back to menu
+              </button>
+            ) : null}
           </div>
         </div>
-      ) : null}
+      </div>
+    )
+  }
 
-      {seat(localIndex)}
+  const handStyle = { '--n': Math.max(2, orderedHand.length) } as CSSProperties
 
-      <div className={`tk-hand${orderedHand.length > 8 ? ' is-tight' : ''}`}>
+  return (
+    <div className={`tk-root is-${game}`}>
+      <header className="tk-head">
+        {isPartners ? (
+          teamPanel(teamOfIndex(localIndex))
+        ) : (
+          <div className="tk-team">
+            <span>{trickVariantLabel(game)}</span>
+            <b>Hand {state.round}</b>
+            <small>
+              {state.config.scoreAscending ? `Ends at ${state.config.playTo}, low wins` : `First to ${state.config.playTo}`}
+            </small>
+          </div>
+        )}
+        {contract}
+        {isPartners ? (
+          teamPanel((1 - teamOfIndex(localIndex)) as 0 | 1)
+        ) : (
+          <div className="tk-team">
+            <span>Your score</span>
+            <b>{you.score}</b>
+            <small>{isOhHell ? `${state.handSize} cards each` : 'Fewer is better'}</small>
+          </div>
+        )}
+      </header>
+
+      <div className="tk-table">
+        {state.players.map((_, i) => (i === localIndex ? null : seat(i)))}
+        <div className={`tk-well${hold ? ` is-held to-${slotOf(Math.max(0, winnerIdx), localIndex, n)}` : ''}`} aria-label="Trick">
+          {cardsOnTable.map((t) => {
+            const idx = Math.max(0, state.players.findIndex((p) => p.seat === t.seat))
+            const won = Boolean(hold && t.seat === hold.winnerSeat)
+            return (
+              <div key={t.card.id} className={`tk-played is-${slotOf(idx, localIndex, n)}${won ? ' is-winner' : ''}`}>
+                <CardView card={t.card} size="lg" palette={palette} />
+                {won ? <em>Wins</em> : null}
+              </div>
+            )
+          })}
+        </div>
+        {!hold && cardsOnTable.length === 0 && (auction || state.phase === 'pass') ? stage() : null}
+      </div>
+
+      <p className={`tk-banner${bannerTone}`} role="status">
+        {banner}
+      </p>
+
+      <div className="tk-hand" style={handStyle}>
         {orderedHand.map((c) => {
           const illegal = state.phase === 'play' && yourTurn && !legal.has(c.id)
           return (
@@ -510,6 +862,7 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
               type="button"
               className={`tk-slot${selected.includes(c.id) ? ' is-selected' : ''}${illegal ? ' is-illegal' : ''}${dragOverId === c.id ? ' is-drop' : ''}`}
               aria-label={cardName(c, isRooster)}
+              aria-pressed={state.phase === 'pass' || state.phase === 'nest' ? selected.includes(c.id) : undefined}
               draggable
               onDragStart={(e) => {
                 dragFromId.current = c.id
@@ -542,7 +895,7 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
             >
               <CardView
                 card={c}
-                size="md"
+                size="lg"
                 selected={selected.includes(c.id)}
                 legal={state.phase === 'play' && yourTurn && legal.has(c.id)}
                 dimmed={illegal}
@@ -553,175 +906,61 @@ export function TrickBoard({ yourName, variant, onExit, controller }: Props) {
         })}
       </div>
 
-      <div className="tk-actions">
-        <button type="button" className="btn ghost" onClick={sortMyHand}>
+      <footer className="tk-foot">
+        {seat(localIndex)}
+        <button type="button" className="tk-btn" onClick={sortMyHand}>
           Sort hand
         </button>
+      </footer>
 
-        {canPass ? (
-          <button type="button" className="btn primary" disabled={selected.length !== 3} onClick={() => play({ t: 'pass', cardIds: selected })}>
-            Pass 3 {passDirectionLabel(state.passDirection)}
-          </button>
-        ) : null}
-
-        {yourTurn && state.phase === 'bid' && isRooster ? (
-          <>
-            {state.bidAmount === 0 && state.bidPassed.filter((p, i) => i !== localIndex && p).length >= 3 ? null : (
-              <button type="button" className="btn secondary" onClick={() => play({ t: 'passBid' })}>
-                Pass
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={bidPick <= (roosterBids[0] ?? ROOSTER_MIN_BID)}
-              onClick={() => setBidPick((v) => Math.max(roosterBids[0] ?? ROOSTER_MIN_BID, v - ROOSTER_BID_STEP))}
-              aria-label="Lower bid"
-            >
-              −
-            </button>
-            <span className="tk-bid">{bidPick}</span>
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={bidPick >= ROOSTER_MAX_BID}
-              onClick={() => setBidPick((v) => Math.min(ROOSTER_MAX_BID, v + ROOSTER_BID_STEP))}
-              aria-label="Raise bid"
-            >
-              +
-            </button>
-            <button type="button" className="btn primary" onClick={() => play({ t: 'bid', amount: bidPick })}>
-              Bid {bidPick}
-            </button>
-          </>
-        ) : null}
-
-        {yourTurn && state.phase === 'bid' && isSpades
-          ? Array.from({ length: 14 }, (_, i) => i).map((amount) => (
-              <button key={amount} type="button" className="btn primary" onClick={() => play({ t: 'bid', amount })}>
-                {amount === 0 ? 'Nil' : amount}
-              </button>
-            ))
-          : null}
-
-        {yourTurn && state.phase === 'bid' && isOhHell
-          ? Array.from({ length: state.handSize + 1 }, (_, amount) => {
-              const allowed = ohHellBids.includes(amount)
-              return (
-                <button
-                  key={amount}
-                  type="button"
-                  className="btn primary"
-                  disabled={!allowed}
-                  title={allowed ? undefined : 'The dealer cannot make the bids add up to the hand size'}
-                  onClick={() => play({ t: 'bid', amount })}
-                >
-                  {amount}
-                </button>
-              )
-            })
-          : null}
-
-        {yourTurn && state.phase === 'bid' && isEuchre ? (
-          <>
-            <button type="button" className="btn secondary" onClick={() => play({ t: 'passBid' })}>
-              Pass
-            </button>
-            {state.euchreRound === 1 ? (
-              <>
-                <button type="button" className="btn primary" onClick={() => play({ t: 'bid', amount: 1 })}>
-                  Order up
-                </button>
-                <button type="button" className="btn primary" onClick={() => play({ t: 'bid', amount: 2 })}>
-                  Alone
-                </button>
-              </>
-            ) : (
-              SUITS.filter((s) => s !== state.nest[0]?.suit).map((suit) => (
-                <button key={suit} type="button" className="btn primary" onClick={() => play({ t: 'nameTrump', suit })}>
-                  {suitGlyph(suit)} trump
-                </button>
-              ))
-            )}
-          </>
-        ) : null}
-
-        {yourTurn && state.phase === 'nest' ? (
-          <button
-            type="button"
-            className="btn primary"
-            disabled={selected.length !== (isEuchre ? 1 : ROOSTER_NEST_SIZE)}
-            onClick={() => play({ t: 'nestDiscard', cardIds: selected })}
-          >
-            {isEuchre ? `Discard ${selected.length}/1` : `Bury ${selected.length}/${ROOSTER_NEST_SIZE}`}
-          </button>
-        ) : null}
-
-        {yourTurn && state.phase === 'trump'
-          ? SUITS.map((suit) => (
-              <button key={suit} type="button" className="btn primary" onClick={() => play({ t: 'nameTrump', suit })}>
-                Trump {isRooster ? ROOSTER_COLOR[suit as Exclude<Suit, 'J'>] : suitGlyph(suit)}
-              </button>
-            ))
-          : null}
-      </div>
+      {over ? results() : null}
     </div>
   )
 }
 
 function followHint(state: TrickState, rooster: boolean): string {
   const led = state.trick[0]?.card
-  if (!led) return 'That card cannot be played now.'
+  if (!led) return state.config.variant === 'hearts' ? "Hearts aren't broken yet. Lead another suit." : "Spades aren't broken yet. Lead another suit."
   if (rooster) {
-    if (isRoosterBird(led) || led.suit === state.trump) {
-      return `Trump was led. Play ${trumpText(state) || 'trump'} or the Bird if you have one.`
-    }
-    return `Follow ${roosterColorLabel(led)} if you can.`
+    const trump = state.trump && state.trump !== 'J' ? ROOSTER_COLOR[state.trump] : 'trump'
+    if (isRoosterBird(led) || led.suit === state.trump) return `Trump was led. Play ${trump} or the Bird.`
+    return `You have to follow ${roosterColorLabel(led)}.`
   }
-  return `Follow ${suitGlyph(led.suit)} if you can.`
+  const suit = state.config.variant === 'euchre' ? effectiveSuit(led, state.trump) : led.suit
+  return suit === 'J' ? 'That card cannot be played now.' : `You have to follow ${SUIT_NAME[suit]}.`
 }
 
-function tablePrompt(args: {
-  state: TrickState
-  hold: FinishedTrick | null
-  yourTurn: boolean
-  canPass: boolean
-  thinking: boolean
-  isRooster: boolean
-  isSpades: boolean
-  isEuchre: boolean
-  isOhHell: boolean
-}): string {
-  const { state, hold, yourTurn, canPass, thinking } = args
-  if (hold) return hold.note
-  if (state.phase === 'matchEnd') return 'Match over.'
-  if (state.phase === 'roundEnd') return state.lastHandNote ?? 'Hand over.'
-  const who = state.players[state.current]?.name ?? 'Someone'
-  if (state.phase === 'pass') {
-    if (canPass) return `Choose 3 cards to pass ${passDirectionLabel(state.passDirection)}.`
-    return 'Waiting for the other passes.'
+function ledName(state: TrickState): string {
+  const led = state.trick[0]!.card
+  if (state.config.variant === 'rooster') {
+    if (isRoosterBird(led) || led.suit === state.trump) return 'trump'
+    return roosterColorLabel(led)
   }
+  const suit = state.config.variant === 'euchre' ? effectiveSuit(led, state.trump) : led.suit
+  return suit === 'J' ? 'suit' : SUIT_NAME[suit]
+}
+
+function tablePrompt(args: { state: TrickState; yourTurn: boolean; canPass: boolean; mustBid: boolean; mustFollow: boolean }): string {
+  const { state, yourTurn, canPass, mustBid, mustFollow } = args
+  const game = state.config.variant
+  const who = state.players[state.current]?.name ?? 'Someone'
+  if (state.phase === 'matchEnd' || state.phase === 'roundEnd') return 'Hand over'
+  if (state.phase === 'pass') return canPass ? 'Choose 3 cards to pass' : 'Waiting for the other passes'
   if (state.phase === 'bid') {
-    if (!yourTurn) return thinking ? `${who} is bidding.` : `${who} is bidding.`
-    if (args.isSpades) return 'Bid how many tricks you will take. Nil means none.'
-    if (args.isOhHell) return `Bid exactly how many tricks you will take, from 0 to ${state.handSize}.`
-    if (args.isEuchre) {
-      const up = state.nest[0]
-      return state.euchreRound === 1
-        ? `Order up ${up ? `${up.rank}${suitGlyph(up.suit)}` : 'the turned card'}, go alone, or pass.`
-        : 'Name a trump suit, or pass.'
-    }
-    return `Bid ${state.bidAmount ? `above ${state.bidAmount}` : `at least ${ROOSTER_MIN_BID}`}, or pass.`
+    if (!yourTurn) return `${who} is bidding`
+    if (game === 'spades') return 'Your bid. Nil means no tricks'
+    if (game === 'ohhell') return 'Your bid. Take exactly that many'
+    if (game === 'euchre') return state.euchreRound === 1 ? 'Make this suit trump?' : 'Name trump, or pass'
+    if (mustBid) return 'Everyone passed, so you must bid'
+    return state.bidAmount ? `Your bid. Beat ${state.bidAmount} or pass` : 'Your bid, or pass'
   }
   if (state.phase === 'nest') {
-    if (!yourTurn) return `${who} is burying cards.`
-    return args.isEuchre ? 'Choose 1 card to discard.' : `Choose ${ROOSTER_NEST_SIZE} cards to bury.`
+    if (!yourTurn) return game === 'euchre' ? `${who} is discarding` : `${who} is burying cards`
+    return game === 'euchre' ? 'Choose 1 card to discard' : `Choose ${ROOSTER_NEST_SIZE} cards to bury`
   }
-  if (state.phase === 'trump') return yourTurn ? 'Name the trump color.' : `${who} is naming trump.`
-  if (state.lastTrickNote && state.trick.length === 0) {
-    return yourTurn ? `${state.lastTrickNote}. Your lead.` : `${state.lastTrickNote}. ${who} leads.`
-  }
-  if (!yourTurn) return `${who} is playing.`
-  if (state.trick.length === 0) return 'Your lead. Tap a card to play it.'
-  return 'Your turn. Tap a legal card.'
+  if (state.phase === 'trump') return yourTurn ? 'Pick the trump color' : `${who} is naming trump`
+  const lead = state.trick.length === 0
+  if (!yourTurn) return lead ? `${who} leads` : `${who} is playing`
+  if (lead) return mustFollow ? 'Your lead. Play a lit card' : 'Your lead. Play any card'
+  return mustFollow ? `Your turn. Follow ${ledName(state)}` : 'Your turn. Play any card'
 }

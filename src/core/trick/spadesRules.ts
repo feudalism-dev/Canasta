@@ -225,7 +225,8 @@ export function suggestSpadesBid(state: TrickState): number {
     if (trickRankValue(c.rank) >= 12) high += 1
   }
   if (spades <= 1 && high <= 1) return 0 // nil try
-  return Math.max(1, Math.min(6, Math.round(spades * 0.7 + high * 0.4)))
+  // Four hands average 13 spades and 12 high cards, so these weights keep the table near 11 of 13
+  return Math.max(1, Math.min(6, Math.round(spades * 0.55 + high * 0.3)))
 }
 
 export { teamOfIndex }

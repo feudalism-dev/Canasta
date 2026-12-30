@@ -151,7 +151,7 @@ function finishTrick(state: TrickState): void {
   state.log.push(state.lastTrickNote)
   state.trick = []
   state.trickLeader = winnerIdx
-  state.current = nextActive(state, winnerIdx)
+  state.current = winnerIdx
 
   const cardsLeft = state.players.reduce((s, p) => s + p.hand.length, 0)
   if (cardsLeft === 0) scoreEuchreHand(state)
@@ -175,6 +175,8 @@ export function nextActive(state: TrickState, from: number): number {
 
 function beginPlay(state: TrickState): void {
   state.phase = 'play'
+  // A lone maker's partner lays the hand down, so the hand ends when the other three run out
+  if (state.alone && state.bidderIndex != null) state.players[(state.bidderIndex + 2) % 4]!.hand = []
   // Left of dealer leads (or left of maker if alone — still left of dealer)
   state.trickLeader = (state.dealer + 1) % 4
   if (state.alone && state.bidderIndex != null && state.trickLeader === (state.bidderIndex + 2) % 4) {
