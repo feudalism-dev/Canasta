@@ -19,6 +19,8 @@ integer ENT_IDLE_SEC = 3600;
 string LSD_FAM = "cn.fam";
 string LSD_ENT = "cn.ent";
 string XP_PREFIX = "cn.ent.";
+/** Games every hub table offers without registration (comma-separated family ids). */
+string FREE_FAMILIES = "rowshambo";
 /** Status JSONP embeds board only when small enough to leave Mono heap room. */
 integer BOARD_IN_STATUS_MAX = 900;
 integer BOARD_STORE_MAX = 1600;
@@ -103,7 +105,7 @@ string packedBody(string packed)
 integer familyOwned(string fam)
 {
     if (fam == "") return FALSE;
-    list parts = llParseString2List(gEnt, [","], []);
+    list parts = llParseString2List(FREE_FAMILIES + "," + gEnt, [","], []);
     integer i;
     integer n = llGetListLength(parts);
     for (i = 0; i < n; i++)
@@ -278,6 +280,8 @@ string withHub(string status)
     string fam = llLinksetDataRead(LSD_FAM);
     string ent = gEnt;
     if (ent == "") ent = llLinksetDataRead(LSD_ENT);
+    // The web picker treats this as a set, so a repeat is harmless.
+    ent = FREE_FAMILIES + "," + ent;
     return llGetSubString(status, 0, n - 2)
         + ",\"hub\":true"
         + ",\"family\":\"" + jsonEscape(fam)
