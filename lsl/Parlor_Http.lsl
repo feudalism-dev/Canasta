@@ -1,38 +1,33 @@
-// Parlor Hub — HTTP-IN JSONP + owner entitlements (Experience) + status JSON.
-// Drop in the SAME prim as Parlor_Table.lsl. Compile: Mono + Experience.
-// Table sends compact STATUS/RESP pipes; this script expands them to JSON (heap relief).
+// Parlor Hub — HTTP-IN JSONP + status JSON.
+// Drop in the SAME prim as Parlor_Table.lsl and Parlor_Xp.lsl.
+// Compile: Mono. Experience lives in Parlor_Xp.lsl so this script has heap room.
+// Table sends compact STATUS/RESP pipes; this script expands them to JSON.
 // See Docs/PLAN_PARLOR_HUB.md
 //
 // Http ↔ Table: HTTP_CMD = 92001
-//   Http → Table: REQ|…  CAP|  BGATE|  FAMSET|<family>
+//   Http → Table: REQ|…  CAP|  BGATE|
 //   Table → Http: RESP|cb|<pipe or {json}>  STATUS|<pipe>  BOARD|  BCLR|  BCLEAR|
-//                 BGATEOK|  BGATEFAIL|  ENTNEED|
+//                 BGATEOK|  BGATEFAIL|
+// Http ↔ Xp: XP_CMD = 92002
+//   Http → Xp: SETFAM|cb|uid|family  REFRESH|cb  ENTNEED is sent by Table on 92001
+//   Xp → Http: XPDONE|cb|error  XPREF|
 
 integer HTTP_CMD = 92001;
-integer DISPLAY_CMD_FAMILY = 91007;
+integer XP_CMD = 92002;
 float CAP_RETRY_SEC = 6.0;
 integer MAX_SEATS = 4;
 integer BROWSER_TOKEN_TTL = 600;
-/** Soft cache only — sit/enter force a fresh Experience read. */
-integer ENT_STALE_SEC = 45;
-integer ENT_IDLE_SEC = 3600;
 string LSD_FAM = "cn.fam";
 string LSD_ENT = "cn.ent";
-string XP_PREFIX = "cn.ent.";
-/** Built-in free games: every hub table offers these without registration. */
-string FREE_FAMILIES = "rowshambo";
-/** Shared "free for everyone" list, same key for all owners. Set by Parlor_Grant_Free. */
-string XP_FREE = "cn.free";
 string LSD_FREE = "cn.free";
-/** Status JSONP embeds board only when small enough to leave Mono heap room. */
+string FREE_FAMILIES = "rowshambo";
 integer BOARD_IN_STATUS_MAX = 900;
 integer BOARD_STORE_MAX = 1600;
-integer STATUS_MIN_FREE = 12000;
+integer STATUS_MIN_FREE = 8000;
 
 string gCapUrl = "";
 integer gCapRetry = 0;
-string gLastStatus = "{\"ok\":true,\"mode\":\"idle\",\"roster\":[]}";
-/** statusOut(gLastStatus), rebuilt only when the table, board, family or entitlements change. */
+string gPipe = "1|idle|0|0||||||";
 string gReply = "";
 string gBoard = "";
 string gBoardAcc = "";
@@ -48,22 +43,8 @@ string gPendOp = "";
 key gPendUid = NULL_KEY;
 string gPendToken = "";
 
-string gEnt = "";
-integer gEntFetchedAt = 0;
-key gEntReq = NULL_KEY;
-/** TRUE while gEntReq is the shared free list; the owner's list is read next. */
-integer gReadingFree = FALSE;
-string gFree = "";
-
-integer tableChannel()
-{
-    return (integer)("0x" + llGetSubString((string)llGetKey(), 0, 7)) * -1;
-}
-
 string jsonEscape(string s)
 {
-    // Cheap fast-path: compact board wires (F1~, C1~, …) almost never need escaping.
-    // Full parse/dump triples peak heap and is a common Stack-Heap Collision trigger.
     if (llSubStringIndex(s, "\\") < 0 && llSubStringIndex(s, "\"") < 0 && llSubStringIndex(s, "\n") < 0)
         return s;
     s = llDumpList2String(llParseStringKeepNulls(s, ["\\"], []), "\\\\");
@@ -71,120 +52,13 @@ string jsonEscape(string s)
     return llDumpList2String(llParseStringKeepNulls(s, ["\n"], []), "\\n");
 }
 
-// Safe slug for hub modules: a–z / 0–9 / _ only, 1–24 chars.
-// Unknown families are NOT rejected — entitlement check is the gate.
-// That way new web families do not require recompiling every parlor table.
-string sanitizeFamilySlug(string raw)
-{
-    raw = llToLower(llStringTrim(raw, STRING_TRIM));
-    if (raw == "" || llStringLength(raw) > 24) return "";
-    string ok = "abcdefghijklmnopqrstuvwxyz0123456789_";
-    integer i;
-    integer n = llStringLength(raw);
-    for (i = 0; i < n; i++)
-    {
-        if (llSubStringIndex(ok, llGetSubString(raw, i, i)) < 0) return "";
-    }
-    return raw;
-}
-
-string normFamily(string raw)
-{
-    raw = llToLower(llStringTrim(raw, STRING_TRIM));
-    // Aliases (optional convenience). Fall through to slug for anything else.
-    if (raw == "phase_it" || raw == "phase-it") return "phaseit";
-    if (raw == "yahtzee") return "yotsy";
-    if (raw == "rsb" || raw == "row-sham-bo" || raw == "row_sham_bo") return "rowshambo";
-    if (raw == "code-master" || raw == "code_master" || raw == "mastermind" || raw == "cm") return "codemaster";
-    if (raw == "hit-stay" || raw == "hit_stay" || raw == "hitandstay" || raw == "hs") return "hitstay";
-    return sanitizeFamilySlug(raw);
-}
-
-string packedBody(string packed)
-{
-    if (llGetSubString(packed, 0, 1) == "v1")
-    {
-        if (llStringLength(packed) > 3) return llGetSubString(packed, 3, -1);
-        return "";
-    }
-    return packed;
-}
-
 string freeFamilies()
 {
-    if (gFree == "") return FREE_FAMILIES;
-    return FREE_FAMILIES + "," + gFree;
+    string shared = llLinksetDataRead(LSD_FREE);
+    if (shared == "") return FREE_FAMILIES;
+    return FREE_FAMILIES + "," + shared;
 }
 
-integer familyOwned(string fam)
-{
-    if (fam == "") return FALSE;
-    list parts = llParseString2List(freeFamilies() + "," + gEnt, [","], []);
-    integer i;
-    integer n = llGetListLength(parts);
-    for (i = 0; i < n; i++)
-    {
-        if (llList2String(parts, i) == fam) return TRUE;
-    }
-    return FALSE;
-}
-
-integer hasExperience()
-{
-    return (llGetListLength(llGetExperienceDetails(NULL_KEY)) > 0);
-}
-
-broadcastFamily(string fam)
-{
-    llLinksetDataWrite(LSD_FAM, fam);
-    llMessageLinked(LINK_SET, DISPLAY_CMD_FAMILY, fam, NULL_KEY);
-    llRegionSay(tableChannel(), "CN_FAMILY|" + (string)llGetKey() + "|" + fam);
-    llMessageLinked(LINK_THIS, HTTP_CMD, "FAMSET|" + fam, NULL_KEY);
-    refreshReply();
-}
-
-applyEntCache(string packed)
-{
-    gEnt = packedBody(packed);
-    llLinksetDataWrite(LSD_ENT, gEnt);
-    gEntFetchedAt = llGetUnixTime();
-    string fam = normFamily(llLinksetDataRead(LSD_FAM));
-    if (fam != "" && !familyOwned(fam))
-    {
-        broadcastFamily("");
-    }
-    refreshReply();
-}
-
-/** LSD survives script reset — wipe prior owner's library on ownership change. */
-clearOwnerEntitlements()
-{
-    gEnt = "";
-    gEntFetchedAt = 0;
-    gEntReq = NULL_KEY;
-    llLinksetDataWrite(LSD_ENT, "");
-    llLinksetDataWrite(LSD_FAM, "");
-    llMessageLinked(LINK_SET, DISPLAY_CMD_FAMILY, "", NULL_KEY);
-    llMessageLinked(LINK_THIS, HTTP_CMD, "FAMSET|", NULL_KEY);
-}
-
-requestEntitlements(integer force)
-{
-    integer now = llGetUnixTime();
-    if (!force && gEntFetchedAt > 0 && (now - gEntFetchedAt) < ENT_STALE_SEC) return;
-    if (gEntReq != NULL_KEY) return;
-    if (!hasExperience())
-    {
-        gEnt = llLinksetDataRead(LSD_ENT);
-        gEntFetchedAt = now;
-        return;
-    }
-    // Shared free list first, then this owner's list (see dataserver).
-    gReadingFree = TRUE;
-    gEntReq = llReadKeyValue(XP_FREE);
-}
-
-// Table status pipe → JSON. Pass-through if already JSON (`{…}`).
 string expandStatus(string pipe)
 {
     if (pipe == "") return "{\"ok\":false}";
@@ -263,9 +137,6 @@ string expandStatus(string pipe)
     return j + "}";
 }
 
-// Keep status JSONP lean. Large boards are served via action=board only
-// (SpectatorTable already falls back). Embedding a late-game Battle Fleet
-// F1 wire + jsonEscape + nested with* copies was stacking the Mono heap.
 string withBoard(string status)
 {
     if (gBoard == "") return status;
@@ -295,9 +166,7 @@ string withHub(string status)
     if (n < 2) return status;
     if (llGetSubString(status, n - 1, n - 1) != "}") return status;
     string fam = llLinksetDataRead(LSD_FAM);
-    string ent = gEnt;
-    if (ent == "") ent = llLinksetDataRead(LSD_ENT);
-    // The web picker treats this as a set, so a repeat is harmless.
+    string ent = llLinksetDataRead(LSD_ENT);
     ent = freeFamilies() + "," + ent;
     return llGetSubString(status, 0, n - 2)
         + ",\"hub\":true"
@@ -307,20 +176,15 @@ string withHub(string status)
 
 string statusOut(string status)
 {
-    // Sequential — never nest withHub(withHouse(withBoard(...))) or all
-    // three expanded strings sit on the stack at once.
     string s = withBoard(status);
     s = withHouse(s);
     s = withHub(s);
     return s;
 }
 
-// Status polls arrive from every seated HUD and from the tabletop, about once a
-// second. Rebuilding the reply each time copies several long strings, and Mono
-// stores two bytes per character, which is what ran the script out of memory.
 refreshReply()
 {
-    gReply = statusOut(gLastStatus);
+    gReply = statusOut(expandStatus(gPipe));
 }
 
 string replyStatus()
@@ -331,47 +195,14 @@ string replyStatus()
 
 integer statusIsIdle()
 {
-    return (llSubStringIndex(gLastStatus, "\"mode\":\"idle\"") >= 0);
+    list p = llParseStringKeepNulls(gPipe, ["|"], []);
+    return (llList2String(p, 1) == "idle");
 }
 
 integer statusHasUid(string uid)
 {
     if (uid == "") return FALSE;
-    return (llSubStringIndex(gLastStatus, "\"uid\":\"" + uid + "\"") >= 0);
-}
-
-handleSetFamily(key id, string cb, string uid, string p)
-{
-    if (!statusIsIdle())
-    {
-        sendJsonp(id, cb, statusOut("{\"ok\":false,\"error\":\"table busy\"}"));
-        return;
-    }
-    if (!statusHasUid(uid))
-    {
-        sendJsonp(id, cb, statusOut("{\"ok\":false,\"error\":\"not seated\"}"));
-        return;
-    }
-    if (p == "" || p == "none" || p == "-")
-    {
-        broadcastFamily("");
-        sendJsonp(id, cb, replyStatus());
-        return;
-    }
-    string want = normFamily(p);
-    if (want == "")
-    {
-        sendJsonp(id, cb, statusOut("{\"ok\":false,\"error\":\"bad family\"}"));
-        return;
-    }
-    if (gEnt == "") gEnt = llLinksetDataRead(LSD_ENT);
-    if (!familyOwned(want))
-    {
-        sendJsonp(id, cb, statusOut("{\"ok\":false,\"error\":\"not entitled\"}"));
-        return;
-    }
-    broadcastFamily(want);
-    sendJsonp(id, cb, replyStatus());
+    return (llSubStringIndex(gPipe, uid) >= 0);
 }
 
 list parseQuery(string qs)
@@ -424,6 +255,11 @@ sendJsonp(key httpId, string callback, string json)
 toTable(string msg)
 {
     llMessageLinked(LINK_THIS, HTTP_CMD, msg, NULL_KEY);
+}
+
+toXp(string msg, key id)
+{
+    llMessageLinked(LINK_THIS, XP_CMD, msg, id);
 }
 
 clearBoard()
@@ -504,7 +340,6 @@ integer takeBoardChunk(string payload)
     {
         if (idx != gBoardNext) return TRUE;
         if (tot != gBoardTot) return TRUE;
-        // Refuse growth that would blow Mono heap during assemble + statusOut.
         if (llStringLength(gBoardAcc) + llStringLength(chunk) > BOARD_STORE_MAX)
         {
             clearBoard();
@@ -541,7 +376,7 @@ failPend(string err)
     clearPend();
 }
 
-finishMint(integer seat, string room)
+finishMint(integer seat)
 {
     string token = mintToken();
     integer exp = llGetUnixTime() + BROWSER_TOKEN_TTL;
@@ -551,7 +386,7 @@ finishMint(integer seat, string room)
     clearPend();
 }
 
-finishClaim(integer seat, string room)
+finishClaim(integer seat)
 {
     string want = llToLower(llStringTrim(gPendToken, STRING_TRIM));
     if (want == "")
@@ -573,6 +408,29 @@ finishClaim(integer seat, string room)
     clearPend();
 }
 
+handleSetFamily(key id, string cb, string uid, string p)
+{
+    if (!statusIsIdle())
+    {
+        sendJsonp(id, cb, statusOut("{\"ok\":false,\"error\":\"table busy\"}"));
+        return;
+    }
+    if (!statusHasUid(uid))
+    {
+        sendJsonp(id, cb, statusOut("{\"ok\":false,\"error\":\"not seated\"}"));
+        return;
+    }
+    if (gPendHttp != NULL_KEY)
+    {
+        sendJsonp(id, cb, "{\"ok\":false,\"error\":\"busy\"}");
+        return;
+    }
+    gPendHttp = id;
+    gPendCb = cb;
+    gPendOp = "set_family";
+    toXp("SETFAM|" + cb + "|" + uid + "|" + p, id);
+}
+
 handleHttp(key id, string query)
 {
     list q = parseQuery(query);
@@ -581,15 +439,13 @@ handleHttp(key id, string query)
 
     if (action == "" || action == "status")
     {
-        // Pick up registrations done while seated (Register HUD → Experience).
-        if (statusIsIdle()) requestEntitlements(FALSE);
+        if (statusIsIdle()) toTable("ENTNEED|0");
         sendJsonp(id, cb, replyStatus());
         return;
     }
     if (action == "board")
     {
-        // Prefer lean response when heap is tight — empty board beats a crash.
-        if (llGetFreeMemory() < 6000)
+        if (llGetFreeMemory() < 4000)
         {
             sendJsonp(id, cb, "{\"ok\":true,\"board\":\"\"}");
             return;
@@ -643,12 +499,7 @@ handleHttp(key id, string query)
         gPendHttp = id;
         gPendCb = cb;
         gPendOp = "refresh_ent";
-        requestEntitlements(TRUE);
-        if (gEntReq == NULL_KEY)
-        {
-            sendJsonp(id, cb, replyStatus());
-            clearPend();
-        }
+        toXp("REFRESH|" + cb, id);
         return;
     }
 
@@ -683,13 +534,10 @@ default
     {
         initBrowser();
         clearPend();
-        // Soft cache only — Experience read is authoritative for this owner.
-        gEnt = llLinksetDataRead(LSD_ENT);
-        gFree = llLinksetDataRead(LSD_FREE);
         requestCap();
-        requestEntitlements(TRUE);
         refreshReply();
         llSetTimerEvent(CAP_RETRY_SEC);
+        llSleep(0.1);
         llOwnerSay("Parlor HTTP ready. Free=" + (string)llGetFreeMemory());
     }
 
@@ -700,80 +548,44 @@ default
 
     changed(integer change)
     {
-        if (change & CHANGED_REGION_START)
-        {
-            // A reply lost in the restart must not block later reads.
-            gEntReq = NULL_KEY;
-            requestCap();
-        }
+        if (change & CHANGED_REGION_START) requestCap();
         if (change & CHANGED_OWNER)
         {
-            // Clear before reset so state_entry does not briefly serve the prior owner.
-            clearOwnerEntitlements();
             llOwnerSay("Parlor: owner changed — reloading registrations for new owner.");
             llResetScript();
         }
     }
 
-    dataserver(key query, string data)
-    {
-        if (query != gEntReq) return;
-        gEntReq = NULL_KEY;
-        // "1,<value>" / "0,<err>" — value may contain commas; do not llCSV2List.
-        integer ok = FALSE;
-        string rest = "";
-        integer comma = llSubStringIndex(data, ",");
-        if (comma < 0) ok = (integer)data;
-        else
-        {
-            ok = (integer)llGetSubString(data, 0, comma - 1);
-            rest = llGetSubString(data, comma + 1, -1);
-        }
-        if (gReadingFree)
-        {
-            // On any other error keep the last known free list.
-            integer known = ok;
-            if (!ok && (integer)rest == XP_ERROR_KEY_NOT_FOUND)
-            {
-                rest = "";
-                known = TRUE;
-            }
-            if (known)
-            {
-                gFree = packedBody(rest);
-                llLinksetDataWrite(LSD_FREE, gFree);
-                refreshReply();
-            }
-            gReadingFree = FALSE;
-            // Always key by current owner (new owner after CHANGED_OWNER / reset).
-            gEntReq = llReadKeyValue(XP_PREFIX + (string)llGetOwner());
-            return;
-        }
-        if (ok) applyEntCache(rest);
-        else if ((integer)rest == XP_ERROR_KEY_NOT_FOUND) applyEntCache("");
-        else gEntFetchedAt = llGetUnixTime();
-        if (gPendOp == "refresh_ent" && gPendHttp != NULL_KEY)
-        {
-            sendJsonp(gPendHttp, gPendCb, replyStatus());
-            clearPend();
-        }
-    }
-
     link_message(integer sender, integer num, string str, key id)
     {
+        if (num == XP_CMD)
+        {
+            if (str == "XPREF|")
+            {
+                refreshReply();
+                return;
+            }
+            if (llGetSubString(str, 0, 6) == "XPDONE|")
+            {
+                list p = llParseStringKeepNulls(str, ["|"], []);
+                string err = "";
+                if (llGetListLength(p) > 2) err = llList2String(p, 2);
+                if (gPendHttp == NULL_KEY) return;
+                if (err != "") sendJsonp(gPendHttp, gPendCb, statusOut("{\"ok\":false,\"error\":\"" + jsonEscape(err) + "\"}"));
+                else
+                {
+                    refreshReply();
+                    sendJsonp(gPendHttp, gPendCb, gReply);
+                }
+                clearPend();
+            }
+            return;
+        }
         if (num != HTTP_CMD) return;
         if (str == "NEEDCAP")
         {
             if (gCapUrl != "") toTable("CAP|" + gCapUrl);
             else requestCap();
-            return;
-        }
-        if (llGetSubString(str, 0, 7) == "ENTNEED|")
-        {
-            // Table sit/enter always forces; "|0" keeps soft cache for rare callers.
-            integer force = TRUE;
-            if (llGetSubString(str, 8, -1) == "0") force = FALSE;
-            requestEntitlements(force);
             return;
         }
         if (llGetSubString(str, 0, 4) == "RESP|")
@@ -783,14 +595,14 @@ default
             if (bar < 0) return;
             string cb = llGetSubString(rest, 0, bar - 1);
             string body = llGetSubString(rest, bar + 1, -1);
-            string core = expandStatus(body);
-            if (llSubStringIndex(core, "\"tableId\"") >= 0)
+            if (llGetSubString(body, 0, 0) == "{")
             {
-                gLastStatus = core;
-                refreshReply();
-                sendJsonp(id, cb, gReply);
+                sendJsonp(id, cb, statusOut(body));
+                return;
             }
-            else sendJsonp(id, cb, statusOut(core));
+            if (body != "") gPipe = body;
+            refreshReply();
+            sendJsonp(id, cb, gReply);
             return;
         }
         if (llGetSubString(str, 0, 6) == "STATUS|")
@@ -798,7 +610,7 @@ default
             string body = llGetSubString(str, 7, -1);
             if (body != "")
             {
-                gLastStatus = expandStatus(body);
+                gPipe = body;
                 refreshReply();
             }
             return;
@@ -825,17 +637,15 @@ default
             list gp = llParseStringKeepNulls(str, ["|"], []);
             string op = llList2String(gp, 1);
             integer seat = (integer)llList2String(gp, 2);
-            string room = llList2String(gp, 3);
             if (gPendHttp == NULL_KEY) return;
-            if (op == "mint_browser") finishMint(seat, room);
-            else if (op == "claim_browser") finishClaim(seat, room);
+            if (op == "mint_browser") finishMint(seat);
+            else if (op == "claim_browser") finishClaim(seat);
             else failPend("bad gate op");
             return;
         }
         if (llGetSubString(str, 0, 9) == "BGATEFAIL|")
         {
             failPend(llGetSubString(str, 10, -1));
-            return;
         }
     }
 
@@ -862,12 +672,5 @@ default
     timer()
     {
         if (gCapUrl == "" && gCapRetry < 8) requestCap();
-        if (statusIsIdle() && gEntFetchedAt > 0)
-        {
-            if ((llGetUnixTime() - gEntFetchedAt) >= ENT_IDLE_SEC)
-            {
-                requestEntitlements(TRUE);
-            }
-        }
     }
 }

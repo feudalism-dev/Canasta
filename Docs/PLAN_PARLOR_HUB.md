@@ -8,13 +8,14 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 |--------|------|
 | `Parlor_Register.lsl` | On rez/attach: merge `GRANT_FAMILY` into `cn.ent.<ownerUUID>`. Edit `GRANT_FAMILY` per SKU. Ship **no-mod / no-transfer**. |
 | `Parlor_Table.lsl` | Hub controller: roster / HUD / locks. **Mono only**. Sends compact status pipes (not JSON). Syncs family via `FAMSET\|`. |
-| `Parlor_Http.lsl` | JSONP + status JSON expand + **Experience entitlements** + `set_family`. Injects `hub` / `family` / `entitlements`. Status polls reuse one built reply; rebuild it only when the table, board, family or entitlements change, or Mono runs out of memory. |
+| `Parlor_Http.lsl` | JSONP + status JSON expand. Injects `hub` / `family` / `entitlements` from linkset data. Same prim as Table and Xp. |
+| `Parlor_Xp.lsl` | Experience entitlements, shared free list, and `set_family`. Same prim. Compile Mono + Experience. |
 | `Parlor_Display.lsl` | Furware + MoAP; family from LSD / `91007`. |
 | `Parlor_Scores.lsl` | Shouts the HUD's match result to the scoreboard. |
 | `Canasta_HUD.lsl` | Shared; listens for `CN_FAMILY\|tableId\|family`. |
 
 **Experience value:** `v1|canasta,rummy,trick` (comma-separated families).  
-**Free games:** `FREE_FAMILIES` in `Parlor_Http.lsl` (currently `rowshambo`) is built in. Beyond that, every hub table reads one shared Experience key, `cn.free` (`v1|greedy,yotsy`), before its owner's list, so a new free game needs no table update and no Register box.  
+**Free games:** `FREE_FAMILIES` in `Parlor_Xp.lsl` and `Parlor_Http.lsl` (currently `rowshambo`) is built in. Beyond that, every hub table reads one shared Experience key, `cn.free` (`v1|greedy,yotsy`), before its owner's list, so a new free game needs no table update and no Register box.  
 **Changing the shared list:** edit `FREE_FAMILIES` in `Parlor_Grant_Free.lsl`, run it once in a prim on our own land (Mono + the same Experience; never shipped), then pick it up. It replaces `cn.free` and also adds the games to every existing `cn.ent.<owner>` list, for older tables that do not read `cn.free`. That second part is permanent.  
 **LSD cache:** `cn.ent` (CSV), `cn.fam` (selected family).  
 **Parse note:** Experience dataserver replies are `1,<value>` — split on the **first** comma only (`llCSV2List` breaks once a second family is stored).  
@@ -30,6 +31,6 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 
 ## Product packing
 
-1. Free hub: Parlor Table/Http/Display/Scores (+ HUD/Bots) — **no** Register.  
+1. Free hub: Parlor Table/Http/Xp/Display/Scores (+ HUD/Bots) — **no** Register. Xp is required; without it the game picker cannot unlock games.  
 2. Paid Canasta box/table: same hub scripts + Register with `GRANT_FAMILY = "canasta"`.  
 3. Repeat Register constant for each family SKU. Dominoes & More is `GRANT_FAMILY = "dominoes"`.

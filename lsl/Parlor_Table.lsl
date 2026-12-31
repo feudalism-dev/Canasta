@@ -124,9 +124,17 @@ integer clearGraceFor(key av)
 
 string scrubPipe(string s)
 {
-    s = llDumpList2String(llParseStringKeepNulls(s, ["|"], []), " ");
-    s = llDumpList2String(llParseStringKeepNulls(s, ["^"], []), " ");
-    return llDumpList2String(llParseStringKeepNulls(s, ["~"], []), " ");
+    // One pass. Three parse/dump copies were a stack-heap risk with only ~4 KB free.
+    integer i;
+    integer n = llStringLength(s);
+    string o = "";
+    for (i = 0; i < n; i++)
+    {
+        string ch = llGetSubString(s, i, i);
+        if (ch == "|" || ch == "^" || ch == "~") o += " ";
+        else o += ch;
+    }
+    return o;
 }
 
 // Compact status for Http → JSON (avoids large string work on this script's heap).
@@ -834,6 +842,7 @@ default
         llMessageLinked(LINK_THIS, HTTP_CMD, "NEEDCAP", NULL_KEY);
         llMessageLinked(LINK_THIS, HTTP_CMD, "ENTNEED|1", NULL_KEY);
         pushStatus();
+        llSleep(0.1);
         llOwnerSay("Parlor hub ready. Free=" + (string)llGetFreeMemory());
     }
 
