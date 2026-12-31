@@ -8,6 +8,7 @@ import { clampTrickPlayerCount } from '../core/trick/variants'
 import type { Occupant } from '../core/tableSeating'
 import { MATCH_RESUME_GRACE_MS } from './matchResume'
 import { linkToHost, openPeer } from './peerLink'
+import { announcePeerLeft, peerLeftName, type PeerLeftMessage } from './peerLeave'
 
 export type TrickLobbySeat = {
   id: string
@@ -29,6 +30,7 @@ type Wire =
   | { t: 'info'; message: string }
   | { t: 'variant'; variant: TrickVariant }
   | { t: 'playerCount'; playerCount: number }
+  | PeerLeftMessage
 
 function roomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -90,6 +92,8 @@ export type TrickPeerSession = {
   startMatch: (occupants?: Occupant[]) => void
   submit: (move: TrickMove) => { ok: true } | { ok: false; error: string }
   nextHand: () => void
+  abandonedBy: string | null
+  leave: () => void
   destroy: () => void
 }
 
@@ -155,6 +159,7 @@ function buildTrickSession(
   let variant: TrickVariant = opts?.variant || 'rooster'
   let playerCount = clampTrickPlayerCount(variant, opts?.playerCount || 4)
   let aiThinking = false
+  let abandonedBy: string | null = null
   let cancelled = false
   let running = false
   const listeners = new Set<() => void>()
@@ -207,6 +212,13 @@ function buildTrickSession(
   }
 
   const onMessage = (fromId: string, msg: Wire) => {
+    if (msg.t === 'left') {
+      abandonedBy = peerLeftName(msg.name)
+      if (isHost) broadcast({ t: 'left', name: abandonedBy })
+      status = `${abandonedBy} has left the game.`
+      notify()
+      return
+    }
     if (msg.t === 'hello' && isHost) {
       if (allowed) {
         const uid = (msg.avatarUid || '').toLowerCase()
@@ -442,6 +454,32 @@ function buildTrickSession(
         const c = [...conns.values()][0]
         if (c) send(c, { t: 'nextHand' })
       }
+    },
+    get abandonedBy() {
+      return abandonedBy
+    },
+    leave: () => {
+      announcePeerLeft({
+        name: playerName || 'A player',
+        isHost,
+        alreadyLeft: Boolean(abandonedBy),
+        broadcast: (msg) => broadcast(msg),
+        sendHost: (msg) => {
+          const c = [...conns.values()][0]
+          if (c) send(c, msg)
+        },
+        destroy: () => {
+          cancelled = true
+          conns.forEach((c) => c.close())
+          conns.clear()
+          try {
+            peer.destroy()
+          } catch {
+            /* ignore */
+          }
+          listeners.clear()
+        },
+      })
     },
     destroy: () => {
       cancelled = true

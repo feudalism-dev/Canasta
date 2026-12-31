@@ -6,6 +6,7 @@ import type { DominoConfig, DominoMove, DominoState } from '../core/dominoes/typ
 import { DOMINO_MAX_PLAYERS, normalizeDominoConfig } from '../core/dominoes/variants'
 import { COMPUTER_NAMES, type Occupant } from '../core/tableSeating'
 import { linkToHost, openPeer } from './peerLink'
+import { announcePeerLeft, peerLeftName, type PeerLeftMessage } from './peerLeave'
 
 export type DominoController = {
   state: DominoState | null
@@ -104,6 +105,7 @@ type Wire =
   | { t: 'state'; state: DominoState; you: string }
   | { t: 'move'; move: DominoMove }
   | { t: 'info'; message: string }
+  | PeerLeftMessage
 
 export type DominoPeerSession = DominoController & {
   roomCode: string
@@ -114,6 +116,8 @@ export type DominoPeerSession = DominoController & {
   setReady: (ready: boolean) => void
   configure: (config: DominoConfig, bots: number) => void
   startMatch: (occupants: Occupant[]) => void
+  abandonedBy: string | null
+  leave: () => void
 }
 
 type Opts = { avatarUid?: string; seat?: number; config?: DominoConfig; bots?: number }
@@ -160,6 +164,7 @@ export function buildDominoSession(
   let state: DominoState | null = null
   let localId = idOf(opts)
   let error: string | null = null
+  let abandonedBy: string | null = null
   let config = normalizeDominoConfig(opts.config)
   let bots = clampDominoBots(opts.bots ?? 0)
   let roster: DominoSeat[] = []
@@ -209,6 +214,13 @@ export function buildDominoSession(
 
   const onMessage = (from: string, msg: Wire) => {
     if (!msg || typeof msg !== 'object') return
+    if (msg.t === 'left') {
+      abandonedBy = peerLeftName(msg.name)
+      if (isHost) conns.forEach((c) => send(c, { t: 'left', name: abandonedBy! }))
+      error = `${abandonedBy} has left the game.`
+      notify()
+      return
+    }
     if (isHost) {
       const conn = conns.get(from)
       if (!conn) return
@@ -271,6 +283,7 @@ export function buildDominoSession(
     conn.on('close', () => {
       if (conns.get(id) !== conn) return
       conns.delete(id)
+      if (abandonedBy) return
       if (isHost) {
         const gone = seats.find((s) => s.id === id)
         seats = seats.filter((s) => s.id !== id)
@@ -379,6 +392,28 @@ export function buildDominoSession(
         return
       }
       send(hostConn, { t: 'move', move })
+    },
+    get abandonedBy() {
+      return abandonedBy
+    },
+    leave: () => {
+      announcePeerLeft({
+        name: name || 'A player',
+        isHost,
+        alreadyLeft: Boolean(abandonedBy),
+        broadcast: (msg) => conns.forEach((c) => send(c, msg)),
+        sendHost: (msg) => send(hostConn, msg),
+        destroy: () => {
+          run.clear()
+          away.forEach((t) => clearTimeout(t))
+          away.clear()
+          listeners.clear()
+          const open = [...conns.values()]
+          conns.clear()
+          open.forEach((c) => c.close())
+          drop(peer)
+        },
+      })
     },
     destroy: () => {
       run.clear()

@@ -12,6 +12,7 @@ import {
 import type { Occupant } from '../core/tableSeating'
 import { MATCH_RESUME_GRACE_MS } from './matchResume'
 import { linkToHost, openPeer } from './peerLink'
+import { announcePeerLeft, peerLeftName, type PeerLeftMessage } from './peerLeave'
 
 export type RowShamBoLobbySeat = {
   id: string
@@ -40,6 +41,7 @@ type Wire =
   | { t: 'variant'; variant: RowShamBoVariant }
   | { t: 'playerCount'; playerCount: number }
   | { t: 'playTo'; playTo: number }
+  | PeerLeftMessage
 
 function roomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -102,6 +104,8 @@ export type RowShamBoPeerSession = {
   setPlayTo: (n: number) => void
   startMatch: (occupants?: Occupant[]) => void
   submit: (move: RowShamBoMove) => { ok: true } | { ok: false; error: string }
+  abandonedBy: string | null
+  leave: () => void
   destroy: () => void
 }
 
@@ -182,6 +186,7 @@ function buildRowShamBoSession(
   let playerCount = clampRowShamBoPlayerCount(opts?.playerCount ?? 2)
   let playTo = clampMatchTarget(opts?.playTo ?? 100)
   let aiThinking = false
+  let abandonedBy: string | null = null
   const listeners = new Set<() => void>()
   const conns = new Map<string, DataConnection>()
   const allowed = opts?.allowedAvatarUids
@@ -226,6 +231,13 @@ function buildRowShamBoSession(
   }
 
   const onMessage = (fromId: string, msg: Wire) => {
+    if (msg.t === 'left') {
+      abandonedBy = peerLeftName(msg.name)
+      if (isHost) broadcast({ t: 'left', name: abandonedBy })
+      status = `${abandonedBy} has left the game.`
+      notify()
+      return
+    }
     if (msg.t === 'hello' && isHost) {
       if (allowed) {
         const uid = (msg.avatarUid || '').toLowerCase()
@@ -461,6 +473,31 @@ function buildRowShamBoSession(
       if (!c) return { ok: false, error: 'Not connected' }
       send(c, { t: 'move', move })
       return { ok: true }
+    },
+    get abandonedBy() {
+      return abandonedBy
+    },
+    leave: () => {
+      announcePeerLeft({
+        name: playerName || 'A player',
+        isHost,
+        alreadyLeft: Boolean(abandonedBy),
+        broadcast: (msg) => broadcast(msg),
+        sendHost: (msg) => {
+          const c = [...conns.values()][0]
+          if (c) send(c, msg)
+        },
+        destroy: () => {
+          conns.forEach((c) => c.close())
+          conns.clear()
+          try {
+            peer.destroy()
+          } catch {
+            /* ignore */
+          }
+          listeners.clear()
+        },
+      })
     },
     destroy: () => {
       conns.forEach((c) => c.close())

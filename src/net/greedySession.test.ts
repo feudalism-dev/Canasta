@@ -108,6 +108,19 @@ describe('greedy sessions', () => {
     host.destroy()
   })
 
+  it('tells the other player when someone leaves the match', () => {
+    vi.useFakeTimers()
+    const { host, guest } = pair()
+    host.startMatch([
+      { seat: 0, name: 'Ann', uid: 'aaa', joined: true },
+      { seat: 2, name: 'Bob', uid: 'bbb', joined: true },
+    ])
+    guest.leave()
+    expect(host.abandonedBy).toBe('Bob')
+    vi.advanceTimersByTime(200)
+    expect(host.abandonedBy).toBe('Bob')
+  })
+
   it('clears a bust and hands the turn to the bot', () => {
     vi.useFakeTimers()
     const rolls = [0.2, 0.2, 0.4, 0.4, 0.55, 0.9]

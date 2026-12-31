@@ -25,6 +25,7 @@ import { TABLE_SEATS, type ClientRoomState } from '../core/hitstay/types'
 import type { Occupant } from '../core/tableSeating'
 import { botPacer, HITSTAY_TICK_MS, type HitStayMove } from '../ui/hitstayLocalSession'
 import { dropPeer, linkToHost, openPeer } from './peerLink'
+import { announcePeerLeft, peerLeftName, type PeerLeftMessage } from './peerLeave'
 
 export type HitStayLobbySeat = {
   id: string
@@ -42,6 +43,7 @@ type Wire =
   | { t: 'view'; view: ClientRoomState; you: string; hostNow: number }
   | { t: 'move'; move: HitStayMove }
   | { t: 'info'; message: string }
+  | PeerLeftMessage
 
 export type HitStayPeerSession = {
   roomCode: string
@@ -60,6 +62,8 @@ export type HitStayPeerSession = {
   startMatch: (occupants?: Occupant[]) => void
   newMatch: () => void
   submit: (move: HitStayMove) => { ok: true } | { ok: false; error: string }
+  abandonedBy: string | null
+  leave: () => void
   destroy: () => void
 }
 
@@ -138,6 +142,7 @@ export function buildSession(
   let localUuid = uuidOf({ id: localId, avatarUid: opts.avatarUid, seat: opts.seat })
   let status = isHost ? `Room ${code}` : 'Joining…'
   let error: string | null = null
+  let abandonedBy: string | null = null
   let botCount = clampHitStayMpBots(opts.botCount ?? 0)
   let roster: HitStayRosterSeat[] = []
   let timer: ReturnType<typeof setInterval> | null = null
@@ -223,6 +228,13 @@ export function buildSession(
 
   const onMessage = (fromId: string, msg: Wire) => {
     if (!msg || typeof msg !== 'object') return
+    if (msg.t === 'left') {
+      abandonedBy = peerLeftName(msg.name)
+      if (isHost) conns.forEach((c) => send(c, { t: 'left', name: abandonedBy! }))
+      status = `${abandonedBy} has left the game.`
+      notify()
+      return
+    }
     if (isHost) {
       const conn = conns.get(fromId)
       if (!conn) return
@@ -300,6 +312,7 @@ export function buildSession(
     conn.on('close', () => {
       if (conns.get(id) !== conn) return
       conns.delete(id)
+      if (abandonedBy) return
       if (isHost) {
         seats = seats.filter((s) => s.id !== id)
         syncLobby()
@@ -401,6 +414,27 @@ export function buildSession(
       if (!hostConn?.open) return { ok: false, error: 'Not connected' }
       send(hostConn, { t: 'move', move })
       return { ok: true }
+    },
+    get abandonedBy() {
+      return abandonedBy
+    },
+    leave: () => {
+      announcePeerLeft({
+        name: playerName || 'A player',
+        isHost,
+        alreadyLeft: Boolean(abandonedBy),
+        broadcast: (msg) => conns.forEach((c) => send(c, msg)),
+        sendHost: (msg) => toHost(msg),
+        destroy: () => {
+          if (timer != null) clearInterval(timer)
+          timer = null
+          listeners.clear()
+          const open = [...conns.values()]
+          conns.clear()
+          open.forEach((c) => c.close())
+          dropPeer(peer)
+        },
+      })
     },
     destroy: () => {
       if (timer != null) clearInterval(timer)

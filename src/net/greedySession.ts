@@ -12,6 +12,7 @@ import {
 import { clampGreedyBots, greedyId, greedyRoster, type GreedySeat } from '../core/greedy/roster'
 import { COMPUTER_NAMES, type Occupant } from '../core/tableSeating'
 import { linkToHost, openPeer } from './peerLink'
+import { announcePeerLeft, peerLeftName, type PeerLeftMessage } from './peerLeave'
 
 export type GreedyController = {
   state: GreedyState | null
@@ -137,6 +138,7 @@ type Wire =
   | { t: 'state'; state: GreedyState; you: string }
   | { t: 'move'; move: GreedyMove }
   | { t: 'info'; message: string }
+  | PeerLeftMessage
 
 export type GreedyPeerSession = GreedyController & {
   roomCode: string
@@ -147,6 +149,8 @@ export type GreedyPeerSession = GreedyController & {
   setReady: (ready: boolean) => void
   configure: (config: GreedyConfig, bots: number) => void
   startMatch: (occupants: Occupant[]) => void
+  abandonedBy: string | null
+  leave: () => void
 }
 
 type Opts = { avatarUid?: string; seat?: number; config?: GreedyConfig; bots?: number }
@@ -193,6 +197,7 @@ export function buildGreedySession(
   let state: GreedyState | null = null
   let localId = idOf(opts)
   let error: string | null = null
+  let abandonedBy: string | null = null
   let config = normalizeGreedyConfig(opts.config)
   let bots = clampGreedyBots(opts.bots ?? 0)
   let roster: GreedySeat[] = []
@@ -231,6 +236,13 @@ export function buildGreedySession(
 
   const onMessage = (from: string, msg: Wire) => {
     if (!msg || typeof msg !== 'object') return
+    if (msg.t === 'left') {
+      abandonedBy = peerLeftName(msg.name)
+      if (isHost) conns.forEach((c) => send(c, { t: 'left', name: abandonedBy! }))
+      error = `${abandonedBy} has left the game.`
+      notify()
+      return
+    }
     if (isHost) {
       const conn = conns.get(from)
       if (!conn) return
@@ -290,6 +302,7 @@ export function buildGreedySession(
     conn.on('close', () => {
       if (conns.get(id) !== conn) return
       conns.delete(id)
+      if (abandonedBy) return
       if (isHost) {
         seats = seats.filter((s) => s.id !== id)
         syncLobby()
@@ -383,6 +396,26 @@ export function buildGreedySession(
         return
       }
       send(hostConn, { t: 'move', move })
+    },
+    get abandonedBy() {
+      return abandonedBy
+    },
+    leave: () => {
+      announcePeerLeft({
+        name: name || 'A player',
+        isHost,
+        alreadyLeft: Boolean(abandonedBy),
+        broadcast: (msg) => conns.forEach((c) => send(c, msg)),
+        sendHost: (msg) => send(hostConn, msg),
+        destroy: () => {
+          run.clear()
+          listeners.clear()
+          const open = [...conns.values()]
+          conns.clear()
+          open.forEach((c) => c.close())
+          drop(peer)
+        },
+      })
     },
     destroy: () => {
       run.clear()

@@ -8,6 +8,7 @@ import { DEFAULT_HOUSE, normalizeHouse } from '../core/houseRules'
 import type { HouseRules, Variant } from '../core/types'
 import { playDealSfx, playSfxForMove } from '../ui/sfx'
 import { MATCH_RESUME_GRACE_MS } from './matchResume'
+import { announcePeerLeft, peerLeftName, type PeerLeftMessage } from './peerLeave'
 import { linkToHost, openPeer } from './peerLink'
 
 export type LobbySeat = {
@@ -39,6 +40,7 @@ type Wire =
   | { t: 'waiting'; name: string; until: number; avatarUid?: string }
   | { t: 'resumed' }
   | { t: 'quitWaiting' }
+  | PeerLeftMessage
 
 function roomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -76,6 +78,7 @@ export type PeerSession = {
   house: HouseRules
   aiThinking: boolean
   disconnectWait: DisconnectWait | null
+  abandonedBy: string | null
   onChange: (cb: () => void) => () => void
   setReady: (ready: boolean) => void
   setVariant: (v: Variant) => void
@@ -83,6 +86,7 @@ export type PeerSession = {
   startMatch: (occupants?: Occupant[]) => void
   submit: (move: GameMove) => { ok: true } | { ok: false; error: string }
   quitWaiting: () => void
+  leave: () => void
   destroy: () => void
 }
 
@@ -151,6 +155,7 @@ function buildSession(
   let cancelled = false
   let running = false
   let disconnectWait: DisconnectWait | null = null
+  let abandonedBy: string | null = null
   let waitTimer: number | null = null
   let guestReconnectTimer: number | null = null
   const listeners = new Set<() => void>()
@@ -272,6 +277,14 @@ function buildSession(
   }
 
   const onMessage = (fromId: string, msg: Wire) => {
+    if (msg.t === 'left') {
+      abandonedBy = peerLeftName(msg.name)
+      disconnectWait = null
+      if (isHost) broadcast({ t: 'left', name: abandonedBy })
+      status = `${abandonedBy} has left the game.`
+      notify()
+      return
+    }
     if (msg.t === 'hello' && isHost) {
       if (allowedAvatarUids) {
         const uid = (msg.avatarUid || '').toLowerCase()
@@ -459,6 +472,7 @@ function buildSession(
     conn.on('data', (data) => onMessage(conn.peer, data as Wire))
     conn.on('close', () => {
       conns.delete(conn.peer)
+      if (abandonedBy) return
       if (isHost) {
         const seat = seats.find((s) => s.id === conn.peer)
         if (state && state.phase !== 'matchEnd' && seat) {
@@ -469,6 +483,7 @@ function buildSession(
         syncLobby()
         return
       }
+      if (abandonedBy) return
       // Guest lost the host link mid-match — wait and try reconnect.
       if (state && state.phase !== 'matchEnd') {
         disconnectWait = {
@@ -526,6 +541,9 @@ function buildSession(
     },
     get disconnectWait() {
       return disconnectWait
+    },
+    get abandonedBy() {
+      return abandonedBy
     },
     onChange(cb) {
       listeners.add(cb)
@@ -629,6 +647,19 @@ function buildSession(
       const hostConn = [...conns.values()][0]
       if (hostConn) send(hostConn, { t: 'quitWaiting' })
       else endForDisconnect(disconnectWait?.name || 'Host')
+    },
+    leave() {
+      announcePeerLeft({
+        name: playerName || 'A player',
+        isHost,
+        alreadyLeft: Boolean(abandonedBy),
+        broadcast: (msg) => broadcast(msg),
+        sendHost: (msg) => {
+          const hostConn = [...conns.values()][0]
+          if (hostConn) send(hostConn, msg)
+        },
+        destroy: () => session.destroy(),
+      })
     },
     destroy() {
       cancelled = true

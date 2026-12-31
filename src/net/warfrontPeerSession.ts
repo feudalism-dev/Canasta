@@ -17,6 +17,7 @@ import type {
 } from '../core/warfront/types'
 import type { Occupant } from '../core/tableSeating'
 import { linkToHost, openPeer } from './peerLink'
+import { announcePeerLeft, peerLeftName, type PeerLeftMessage } from './peerLeave'
 
 export type WarfrontLobbySeat = {
   id: string
@@ -47,6 +48,7 @@ type Wire =
   | { t: 'align'; align: WarfrontAlign }
   | { t: 'playerCount'; playerCount: number }
   | { t: 'difficulty'; difficulty: WarfrontDifficulty }
+  | PeerLeftMessage
 
 function roomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -115,6 +117,8 @@ export type WarfrontPeerSession = {
   setDifficulty: (d: WarfrontDifficulty) => void
   startMatch: (occupants?: Occupant[]) => void
   submit: (move: WarfrontMove) => { ok: true } | { ok: false; error: string }
+  abandonedBy: string | null
+  leave: () => void
   destroy: () => void
 }
 
@@ -188,6 +192,7 @@ function buildSession(
   let playerCount = clampPlayerCount(opts?.playerCount ?? 2, align)
   let difficulty: WarfrontDifficulty =
     opts?.difficulty === 'easy' || opts?.difficulty === 'hard' ? opts.difficulty : 'normal'
+  let abandonedBy: string | null = null
   const listeners = new Set<() => void>()
   const conns = new Map<string, DataConnection>()
   let botTimer: ReturnType<typeof setTimeout> | null = null
@@ -257,6 +262,13 @@ function buildSession(
   }
 
   const onMessage = (fromId: string, msg: Wire) => {
+    if (msg.t === 'left') {
+      abandonedBy = peerLeftName(msg.name)
+      if (isHost) broadcast({ t: 'left', name: abandonedBy })
+      status = `${abandonedBy} has left the game.`
+      notify()
+      return
+    }
     if (msg.t === 'hello' && isHost) {
       if (!seats.some((s) => s.id === msg.id)) {
         if (seats.length >= 4) {
@@ -429,6 +441,29 @@ function buildSession(
       if (!hostConn) return { ok: false, error: 'Not connected' }
       hostConn.send({ t: 'move', move })
       return { ok: true }
+    },
+    get abandonedBy() {
+      return abandonedBy
+    },
+    leave: () => {
+      announcePeerLeft({
+        name: playerName || 'A player',
+        isHost,
+        alreadyLeft: Boolean(abandonedBy),
+        broadcast: (msg) => broadcast(msg),
+        sendHost: (msg) => {
+          if (hostConn) hostConn.send(msg)
+        },
+        destroy: () => {
+          clearBotTimer()
+          listeners.clear()
+          try {
+            peer.destroy()
+          } catch {
+            /* ignore */
+          }
+        },
+      })
     },
     destroy: () => {
       clearBotTimer()

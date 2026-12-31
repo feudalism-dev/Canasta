@@ -87,6 +87,7 @@ import { cloneState } from './core/state'
 import { DEFAULT_HOUSE, isBetaVariant, isHouseRulesHandAndFoot, isSambaFamily, normalizeHouse } from './core/houseRules'
 import type { HouseRules, MatchState, Variant } from './core/types'
 import { createPeerHost, joinPeerRoom, type PeerSession } from './net/peerSession'
+import { PEER_LEAVE_FLUSH_MS, leftLobbyMessage } from './net/peerLeave'
 import {
   createRummyPeerHost,
   joinRummyPeerRoom,
@@ -1641,6 +1642,12 @@ function AppInner() {
     push(ctrl.state.lastMessage)
   }
 
+  const leaveMp = (session: { leave?: () => void; destroy: () => void } | null) => {
+    if (!session) return
+    if (session.leave) session.leave()
+    else session.destroy()
+  }
+
   const leaveToMenu = async (forceEnd = false) => {
     const midMatch = Boolean(state && state.phase !== 'matchEnd' && state.phase !== 'roundEnd')
     if (midMatch && !forceEnd) {
@@ -1656,37 +1663,37 @@ function AppInner() {
       return
     }
     clearMatchResume()
-    peer?.destroy()
+    leaveMp(peer)
     local?.destroy()
-    rummyPeer?.destroy()
+    leaveMp(rummyPeer)
     rummyLocal?.destroy()
     trickLocal?.destroy()
-    trickPeer?.destroy()
+    leaveMp(trickPeer)
     ichiLocal?.destroy()
-    ichiPeer?.destroy()
+    leaveMp(ichiPeer)
     skippoLocal?.destroy()
-    skippoPeer?.destroy()
+    leaveMp(skippoPeer)
     phaseitLocal?.destroy()
-    phaseitPeer?.destroy()
+    leaveMp(phaseitPeer)
     yotsyLocal?.destroy()
-    yotsyPeer?.destroy()
+    leaveMp(yotsyPeer)
     rowshamboLocal?.destroy()
-    rowshamboPeer?.destroy()
+    leaveMp(rowshamboPeer)
     warfrontLocal?.destroy()
-    warfrontPeer?.destroy()
+    leaveMp(warfrontPeer)
     battlefleetLocal?.destroy()
-    battlefleetPeer?.destroy()
+    leaveMp(battlefleetPeer)
     codemasterLocal?.destroy()
     hitstayLocal?.destroy()
-    hitstayPeer?.destroy()
+    leaveMp(hitstayPeer)
     setHitstayPeer(null)
     greedyLocal?.destroy()
-    greedyPeer?.destroy()
+    leaveMp(greedyPeer)
     setGreedyLocal(null)
     setGreedyPeer(null)
     setGreedyPlay(false)
     dominoLocal?.destroy()
-    dominoPeer?.destroy()
+    leaveMp(dominoPeer)
     setDominoLocal(null)
     setDominoPeer(null)
     setDominoPlay(false)
@@ -1731,7 +1738,53 @@ function AppInner() {
     }
     slMatchKind.current = 'none'
     setScreen(tableHud ? 'sl' : 'menu')
+    if (
+      peer ||
+      rummyPeer ||
+      trickPeer ||
+      ichiPeer ||
+      skippoPeer ||
+      phaseitPeer ||
+      yotsyPeer ||
+      rowshamboPeer ||
+      battlefleetPeer ||
+      warfrontPeer ||
+      hitstayPeer ||
+      greedyPeer ||
+      dominoPeer
+    ) {
+      await new Promise((resolve) => window.setTimeout(resolve, PEER_LEAVE_FLUSH_MS))
+    }
   }
+
+  const abandonedBy =
+    peer?.abandonedBy ||
+    rummyPeer?.abandonedBy ||
+    trickPeer?.abandonedBy ||
+    ichiPeer?.abandonedBy ||
+    skippoPeer?.abandonedBy ||
+    phaseitPeer?.abandonedBy ||
+    yotsyPeer?.abandonedBy ||
+    rowshamboPeer?.abandonedBy ||
+    battlefleetPeer?.abandonedBy ||
+    warfrontPeer?.abandonedBy ||
+    hitstayPeer?.abandonedBy ||
+    greedyPeer?.abandonedBy ||
+    dominoPeer?.abandonedBy ||
+    null
+  const leaveToMenuRef = useRef(leaveToMenu)
+  leaveToMenuRef.current = leaveToMenu
+  const closingForLeave = useRef(false)
+  useEffect(() => {
+    if (!abandonedBy) {
+      closingForLeave.current = false
+      return
+    }
+    if (closingForLeave.current) return
+    closingForLeave.current = true
+    push(leftLobbyMessage(abandonedBy))
+    void leaveToMenuRef.current(true)
+  }, [abandonedBy, push, tick])
 
   const tryResumeSavedMatch = async () => {
     if (!slBoot) return false
@@ -3544,7 +3597,7 @@ function AppInner() {
       }}
       onClear={() => setMeldGroups([])}
       onDropGroup={(index) => setMeldGroups((prev) => prev.filter((_, i) => i !== index))}
-      onMenu={() => void leaveToMenu(state.phase === 'matchEnd')}
+      onMenu={() => void leaveToMenu(true)}
       onContinue={() => submit({ kind: 'continue' })}
       onConsent={(accept) => submit({ kind: 'consentGoOut', accept })}
       onRequestGoOut={() => submit({ kind: 'requestGoOutConsent' })}
