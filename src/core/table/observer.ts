@@ -5,7 +5,7 @@ import { decodeCodeMasterPublicBoard, isCodeMasterBoardPayload } from '../codema
 import type { CodeMasterSymbol } from '../codemaster/types'
 import { codeMasterVariantLabel } from '../codemaster/variants'
 import { decodeDominoPublicBoard, isDominoBoardPayload } from '../dominoes/publicBoard'
-import type { Cell, Placed, Train } from '../dominoes/types'
+import type { Cell, GridTile, Placed, Train } from '../dominoes/types'
 import { dominoInfo, lowWins } from '../dominoes/variants'
 import type { GameFamily } from '../family'
 import { GREEDY_BARRIER } from '../greedy/engine'
@@ -56,6 +56,7 @@ export type ObserverMap =
     }
   | { kind: 'dominoes'; line: Placed[]; spinner: number | null; lastId?: number }
   | { kind: 'triangles'; cells: Cell[]; lastId?: number }
+  | { kind: 'crossroads'; grid: GridTile[]; lastId?: number }
   | { kind: 'trains'; rows: { name: string; note: string; train: Train; next: number; open: boolean; cover: boolean }[] }
 
 export type ObserverGroup = { label: string; items: ObserverItem[]; note?: string; active?: boolean }
@@ -508,7 +509,7 @@ function dominoView(raw: string, winners: number[]): ObserverView | null {
   if (e?.kind === 'play') note = `${who} played ${tile}${e.points > 0 ? ` for ${e.points}` : ''}`
   else if (e?.kind === 'draw') note = `${who} drew a tile`
   else if (e?.kind === 'pass') note = `${who} passed${e.note === 'train open' ? ', so their train is open' : ''}`
-  const lastId = e?.kind === 'play' ? b.line.length + b.cells.length - 1 : undefined
+  const lastId = e?.kind === 'play' ? b.line.length + b.cells.length + b.grid.length - 1 : undefined
   const mexican = b.variant === 'mexican'
   const v = view({
     game: info.label,
@@ -538,6 +539,8 @@ function dominoView(raw: string, winners: number[]): ObserverView | null {
         }
       : b.variant === 'triangle'
         ? { kind: 'triangles', cells: b.cells, lastId }
+        : b.variant === 'crossroads'
+          ? { kind: 'crossroads', grid: b.grid, lastId }
         : { kind: 'dominoes', line: b.line, spinner: b.spinner, lastId },
     note,
     players: b.players.map((p) => ({

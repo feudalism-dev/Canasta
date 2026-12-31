@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { longestTrain } from '../core/dominoes/bot'
+import { crossPlays, crossPoints, playsBySquare } from '../core/dominoes/crossroads'
 import { canDraw, endsTotal, isTriple, legalPlays, openEnds, tilePips, trainEnd } from '../core/dominoes/engine'
 import { rotate } from '../core/dominoes/triangle'
 import type { DominoState, LineEnd, Tile } from '../core/dominoes/types'
 import { dominoInfo, lowWins } from '../core/dominoes/variants'
 import type { DominoController } from '../net/dominoSession'
 import { eventLine, goalLine, lastTurn, prompt, roundSummary, sayTile } from './dominoText'
-import { LineView, TileFace, TrainsView, TriangleView, type LineSpot, type TriangleSpot } from './DominoTiles'
+import { CrossView, LineView, TileFace, TrainsView, TriangleView, type LineSpot, type TriangleSpot } from './DominoTiles'
 import { playDealSfx, playSfx, playYourTurnBell } from './sfx'
 import { plain, signed } from './trickResults'
 import '../styles/trick.css'
@@ -46,8 +47,11 @@ export function DominoBoard({ ctrl, onExit }: { ctrl: DominoController; onExit: 
   const mine = !ended && s.current === me
   const mexican = v === 'mexican'
   const triangle = v === 'triangle'
+  const crossroads = v === 'crossroads'
 
   const [picked, setPicked] = useState<number | null>(null)
+  /** Crossroads: the square the chosen tile starts from, and which way it is turned. */
+  const [aim, setAim] = useState<{ key: string; turn: number } | null>(null)
   const [note, setNote] = useState('')
   const [rules, setRules] = useState(false)
   const help = useRef<HTMLButtonElement>(null)
@@ -71,6 +75,7 @@ export function DominoBoard({ ctrl, onExit }: { ctrl: DominoController; onExit: 
   useEffect(() => {
     const only = new Set(plays.map((p) => p.tile))
     setPicked(only.size === 1 ? [...only][0]! : null)
+    setAim(null)
     setNote('')
   }, [seq, s.phase]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -142,7 +147,10 @@ export function DominoBoard({ ctrl, onExit }: { ctrl: DominoController; onExit: 
     }
     setNote('')
     if (picked === t.id && spots.length === 1) play(spots[0]!.end)
-    else setPicked(t.id)
+    else if (picked !== t.id) {
+      setPicked(t.id)
+      setAim(null)
+    }
   }
 
   const lineSpots = (): LineSpot[] => {
@@ -165,6 +173,16 @@ export function DominoBoard({ ctrl, onExit }: { ctrl: DominoController; onExit: 
     }
     return [...out.values()]
   }
+
+  // Crossroads: many placements share a square, so the player picks a square and then turns the tile.
+  const ways = useMemo(() => playsBySquare(crossroads && mine && tile ? crossPlays(s.grid, tile.sides) : []), [s.grid, crossroads, mine, tile])
+  const only = spots.length === 1 ? [...ways.keys()][0] : undefined
+  const from = aim?.key ?? only
+  const options = (from && ways.get(from)) || []
+  const aimed = options[(aim?.turn ?? 0) % Math.max(options.length, 1)]
+  const chosen = crossroads ? (aimed ? `${aimed.x},${aimed.y},${aimed.d}` : undefined) : spots.length === 1 ? spots[0]!.end : undefined
+  const turnTile = () => from && setAim({ key: from, turn: (aim?.turn ?? 0) + 1 })
+  const canTurn = crossroads && options.length > 1
 
   const order = s.players.map((_, i) => (me + i) % n)
   const trainOrder = [...order, n]
@@ -194,12 +212,25 @@ export function DominoBoard({ ctrl, onExit }: { ctrl: DominoController; onExit: 
     />
   ) : triangle ? (
     <TriangleView cells={s.cells} lastId={lastId} spots={triangleSpots()} onPlay={play} />
+  ) : crossroads ? (
+    <CrossView
+      grid={s.grid}
+      lastId={lastId}
+      squares={[...ways].map(([key, list]) => {
+        const [x, y] = key.split(',').map(Number) as [number, number]
+        return { key, x, y, points: crossPoints(list[0]!.matches) }
+      })}
+      options={options}
+      aim={aimed}
+      onSquare={(key) => setAim({ key, turn: 0 })}
+      onAim={() => (canTurn ? turnTile() : chosen && play(chosen))}
+    />
   ) : (
     <LineView line={s.line} spinner={s.spinner} lastId={lastId} spots={lineSpots()} onPlay={play} />
   )
 
   const scoring = last && last.points !== 0 && calm !== seq
-  const banner = ctrl.error || note || (ended ? eventLine(s, last!, name(last!.player)) : scoring ? eventLine(s, last, name(last.player)) : mine ? prompt(s, picked) : last && last.kind !== 'deal' && last.player !== me ? eventLine(s, last, name(last.player)) : `${name(s.current)}’s turn`)
+  const banner = ctrl.error || note || (ended ? eventLine(s, last!, name(last!.player)) : scoring ? eventLine(s, last, name(last.player)) : mine ? (aimed && s.grid.length ? `${canTurn ? 'Tap the tile to turn it, or play it' : 'Play it here'} for ${crossPoints(aimed.matches)}` : prompt(s, picked)) : last && last.kind !== 'deal' && last.player !== me ? eventLine(s, last, name(last.player)) : `${name(s.current)}’s turn`)
   const tone =
     ctrl.error || note
       ? ' is-error'
@@ -385,7 +416,11 @@ export function DominoBoard({ ctrl, onExit }: { ctrl: DominoController; onExit: 
         <button type="button" className="tk-btn rm-sort" onClick={() => setSort(nextSort)}>
           {sortLabel}
         </button>
-        {v === 'block' ? null : (
+        {canTurn ? (
+          <button type="button" className="tk-btn" onClick={turnTile}>
+            Turn tile
+          </button>
+        ) : v === 'block' ? null : (
           <button type="button" className={`tk-btn${drawable ? ' is-primary' : ''}`} disabled={!drawable} onClick={() => ctrl.submit({ t: 'draw' })}>
             Draw{triangle && drawable ? ' (−5)' : ''}
           </button>
@@ -395,8 +430,8 @@ export function DominoBoard({ ctrl, onExit }: { ctrl: DominoController; onExit: 
             Pass{triangle ? ' (−10)' : ''}
           </button>
         ) : (
-          <button type="button" className={`tk-btn${spots.length === 1 ? ' is-primary' : ''}`} disabled={spots.length !== 1} onClick={() => play(spots[0]!.end)}>
-            {tile ? `Play ${sayTile(tile.sides)}` : 'Play'}
+          <button type="button" className={`tk-btn${chosen ? ' is-primary' : ''}`} disabled={!chosen} onClick={() => chosen && play(chosen)}>
+            {tile ? `Play ${sayTile(tile.sides)}${aimed?.matches.length ? ` (+${crossPoints(aimed.matches)})` : ''}` : 'Play'}
           </button>
         )}
       </footer>

@@ -35,7 +35,7 @@ export function eventLine(s: DominoState, e: DominoEvent, name: string): string 
   }
   const tile = sayTile(e.sides!)
   if (e.points > 0) {
-    const why = isLineGame(s.config.variant) ? '' : e.note === 'bridge' || e.note.includes('hexagon') ? ` with a ${e.note}` : ''
+    const why = isLineGame(s.config.variant) ? '' : e.note === 'bridge' || e.note.includes('hexagon') ? ` with a ${e.note}` : e.note.includes('matches') ? ` with ${e.note}` : ''
     return `${name} played ${tile}${why} for ${e.points}`
   }
   if (e.note === 'double') return `${name} played a double, ${tile}, and ${name === 'You' ? 'go' : 'goes'} again`
@@ -57,13 +57,14 @@ export function prompt(s: DominoState, picked: number | null): string {
     const lead = s.players[s.current]!.hand.find((t) => t.id === s.lead)
     return lead ? `You start with your highest tile, ${sayTile(lead.sides)}` : 'You start'
   }
+  if (tile && v === 'crossroads') return `Tap a green square to place ${sayTile(tile.sides)}`
   if (tile) {
     const spots = plays.filter((p) => p.tile === tile.id).length
     const place = v === 'mexican' ? 'train' : 'spot'
     return `Tap ${spots > 1 ? 'a' : 'the'} green ${place} to play ${sayTile(tile.sides)}`
   }
   if (s.mustCover != null) return 'Cover the double before anything else'
-  return s.line.length || s.cells.length || s.trains.some((t) => t.tiles.length) ? 'Your turn. Choose a lit tile' : 'You start. Choose a tile'
+  return s.line.length || s.cells.length || s.grid.length || s.trains.some((t) => t.tiles.length) ? 'Your turn. Choose a lit tile' : 'You start. Choose a tile'
 }
 
 /** Headline and reason for the results card. */

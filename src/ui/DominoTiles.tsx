@@ -1,7 +1,8 @@
 import { useMemo, type KeyboardEvent } from 'react'
+import { TURNS, crossPoints, squaresOf, type CrossPlay } from '../core/dominoes/crossroads'
 import { boundsOf, layoutLine, type Box } from '../core/dominoes/layout'
 import { cornerPoints, pointsUp } from '../core/dominoes/triangle'
-import type { Cell, LineEnd, Placed, Train } from '../core/dominoes/types'
+import type { Cell, GridTile, LineEnd, Placed, Train } from '../core/dominoes/types'
 import { useSize } from './useSize'
 import '../styles/dominoes.css'
 
@@ -142,6 +143,63 @@ export function LineView({
           ) : null}
         </g>
       ))}
+    </svg>
+  )
+}
+
+/** A grid tile as a box, with its halves in reading order. */
+function gridBox(t: Pick<GridTile, 'x' | 'y' | 'd' | 'a' | 'b'>) {
+  const [dx, dy] = TURNS[t.d]!
+  const back = dx + dy < 0
+  return { x: t.x + dx / 2, y: t.y + dy / 2, w: dx ? 2 : 1, h: dx ? 1 : 2, first: back ? t.b : t.a, second: back ? t.a : t.b }
+}
+
+export type CrossSquare = { x: number; y: number; points: number; key: string }
+
+/** Crossroads: tiles on a square grid, the squares a chosen tile can start from, and where it would lie. */
+export function CrossView({
+  grid,
+  lastId,
+  squares = [],
+  options = [],
+  aim,
+  onSquare,
+  onAim,
+}: {
+  grid: GridTile[]
+  lastId?: number
+  squares?: CrossSquare[]
+  /** Every way to lay the tile from the chosen square, so turning it doesn't move the view. */
+  options?: CrossPlay[]
+  aim?: CrossPlay
+  onSquare?: (key: string) => void
+  onAim?: () => void
+}) {
+  const covered = new Set(aim ? squaresOf(aim).map((q) => `${q.x},${q.y}`) : [])
+  const one = squares.map((q) => ({ x: q.x, y: q.y, w: 1, h: 1 }))
+  const view = steady(boundsOf([...grid.map(gridBox), ...options.map(gridBox), ...one], 13, 7, 0.3))
+  const ghost = aim ? gridBox(aim) : null
+  return (
+    <svg className="dm-svg dm-board" viewBox={boxOf(view)} role="group" aria-label={grid.length ? `${grid.length} dominoes on the table` : 'Empty table'}>
+      {grid.map((t) => (
+        <g key={t.id} className={t.id === lastId ? 'dm-new' : ''}>
+          <Tile {...gridBox(t)} className={t.id === lastId ? 'is-last' : ''} />
+        </g>
+      ))}
+      {squares
+        .filter((q) => !covered.has(q.key))
+        .map((q) => (
+          <g key={q.key} className="dm-spot dm-square" {...target(`Place it here for up to ${q.points} points`, () => onSquare?.(q.key))}>
+            <rect className="dm-ring" x={q.x - 0.42} y={q.y - 0.42} width={0.84} height={0.84} rx={0.16} />
+            <text x={q.x} y={q.y}>{q.points}</text>
+          </g>
+        ))}
+      {aim && ghost ? (
+        <g className="dm-spot is-aim" {...target(options.length > 1 ? `Turn the tile. Now worth ${crossPoints(aim.matches)} points` : `Play here for ${crossPoints(aim.matches)} points`, () => onAim?.())}>
+          <Tile {...ghost} />
+          <rect className="dm-ring" x={ghost.x - ghost.w / 2} y={ghost.y - ghost.h / 2} width={ghost.w} height={ghost.h} rx={0.18} />
+        </g>
+      ) : null}
     </svg>
   )
 }

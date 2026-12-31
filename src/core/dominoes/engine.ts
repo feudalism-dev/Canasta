@@ -1,3 +1,4 @@
+import { crossPlays, crossPoints } from './crossroads'
 import { trianglePlays, trianglePoints } from './triangle'
 import type {
   DominoConfig,
@@ -152,6 +153,9 @@ export function legalPlays(s: DominoState, player = s.current): DominoPlay[] {
         points: s.cells.length ? trianglePoints(p) : openingPoints(tile.sides),
       }))
     }
+    if (v === 'crossroads') {
+      return crossPlays(s.grid, tile.sides).map((p) => ({ tile: tile.id, end: `${p.x},${p.y},${p.d}`, points: crossPoints(p.matches) }))
+    }
     if (v === 'mexican') {
       return trainsFor(s, player)
         .filter((i) => tile.sides.includes(trainEnd(s, i)))
@@ -191,6 +195,7 @@ function deal(s: DominoState, starter: number | null, rng: Rng) {
   s.stock = pile.slice(s.players.length * size)
   s.line = []
   s.cells = []
+  s.grid = []
   s.spinner = null
   s.mustCover = null
   s.phase = 'play'
@@ -233,6 +238,7 @@ export function createDominoes(
     trains: [],
     mustCover: null,
     cells: [],
+    grid: [],
     phase: 'play',
     current: 0,
     round: 1,
@@ -376,6 +382,11 @@ export function applyDominoMove(state: DominoState, move: DominoMove, rng: Rng =
       again = true
       note = 'double'
     }
+  } else if (v === 'crossroads') {
+    const [x, y, d] = play.end.split(',').map(Number) as [number, number, number]
+    const spot = crossPlays(s.grid, tile.sides).find((p) => p.x === x && p.y === y && p.d === d)!
+    if (spot.matches.length > 1) note = `${spot.matches.length} matches`
+    s.grid = [...s.grid, { id: tile.id, x, y, d, a: spot.a, b: spot.b }]
   } else {
     const [x, y, r] = play.end.split(',').map(Number) as [number, number, number]
     const spot = trianglePlays(s.cells, tile.sides).find((p) => p.x === x && p.y === y && p.r === r)!

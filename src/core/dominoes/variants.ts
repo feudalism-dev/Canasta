@@ -81,6 +81,20 @@ export const DOMINO_VARIANTS: DominoVariantInfo[] = [
       'Going out scores 25 plus every number left in the other hands.',
     ],
   },
+  {
+    value: 'crossroads',
+    label: 'Crossroads',
+    blurb: 'Play off any side of a tile. Match more, score more.',
+    goals: [100, 150, 250],
+    goalLabel: 'Play to',
+    defaultGoal: 150,
+    rules: [
+      'Play against any side of any tile. Every number that touches another tile has to match it.',
+      'Add up the numbers you matched, then multiply by how many matches you made. A 3 and a 5 score 8 times 2, or 16.',
+      'A blank adds nothing, but it still counts as a match. If nothing fits, draw until something does.',
+      'Going out scores the dots left in every other hand.',
+    ],
+  },
 ]
 
 export function dominoInfo(v: DominoVariant): DominoVariantInfo {
@@ -109,5 +123,6 @@ export function handSize(v: DominoVariant, players: number): number {
   if (v === 'mexican') return 15
   if (v === 'triangle') return players === 2 ? 9 : 7
   if (v === 'block') return 7
+  if (v === 'crossroads') return players === 4 ? 6 : 7
   return players === 2 ? 7 : 5
 }

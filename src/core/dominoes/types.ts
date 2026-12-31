@@ -1,6 +1,6 @@
-/** Dominoes & More: Draw, Block, All Fives, Mexican Train and Triangle Dominoes. */
+/** Dominoes & More: Draw, Block, All Fives, Mexican Train, Triangle Dominoes and Crossroads. */
 
-export type DominoVariant = 'draw' | 'block' | 'fives' | 'mexican' | 'triangle'
+export type DominoVariant = 'draw' | 'block' | 'fives' | 'mexican' | 'triangle' | 'crossroads'
 
 export type DominoConfig = {
   variant: DominoVariant
@@ -26,6 +26,9 @@ export type Train = {
 
 /** A triangle on the grid. Corners run clockwise: top, right, left when it points up; left, right, bottom when down. */
 export type Cell = { id: number; x: number; y: number; corners: [number, number, number] }
+
+/** Crossroads: a domino on the square grid. `a` covers `x`,`y` and `b` the square `d` quarter turns clockwise from the right. */
+export type GridTile = { id: number; x: number; y: number; d: number; a: number; b: number }
 
 export type DominoPlayer = {
   id: string
@@ -85,6 +88,7 @@ export type DominoState = {
   /** Mexican Train: index of the train ending in an uncovered double. */
   mustCover: number | null
   cells: Cell[]
+  grid: GridTile[]
   phase: DominoPhase
   current: number
   round: number
@@ -101,7 +105,7 @@ export type DominoState = {
 
 export type DominoPlay = {
   tile: number
-  /** A row end, `T<n>` for a train, or `x,y,r` for a triangle. */
+  /** A row end, `T<n>` for a train, `x,y,r` for a triangle, or `x,y,d` in Crossroads. */
   end: string
   points: number
 }

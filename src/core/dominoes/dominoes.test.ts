@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dominoBotMove, longestTrain } from './bot'
 import { applyDominoMove, createDominoes, endsTotal, fullSet, handPips, legalPlays, openEnds, projectDominoes } from './engine'
+import { crossPlays, crossPoints, playsBySquare, squaresOf } from './crossroads'
 import { layoutLine } from './layout'
 import { decodeDominoPublicBoard, dominoPublicBoardFromState, encodeDominoPublicBoard } from './publicBoard'
 import { dominoRoster } from './roster'
@@ -42,7 +43,7 @@ function playOut(variant: DominoVariant, players: number, seed: number, each?: (
     if (!r.ok) throw new Error(`${variant} seed ${seed}: ${r.error}`)
     s = r.state
     const count =
-      s.stock.length + s.line.length + s.cells.length + s.trains.reduce((a, t) => a + t.tiles.length, 0) + s.players.reduce((a, p) => a + p.hand.length, 0)
+      s.stock.length + s.line.length + s.cells.length + s.grid.length + s.trains.reduce((a, t) => a + t.tiles.length, 0) + s.players.reduce((a, p) => a + p.hand.length, 0)
     if (count !== total) throw new Error(`${variant} seed ${seed}: ${count} of ${total} tiles`)
     each?.(s)
   }
@@ -233,6 +234,53 @@ describe('Triangle Dominoes', () => {
     s = go(s, { t: 'pass' })
     expect(s.players[0]!.score).toBe(-25)
     expect(s.current).toBe(1)
+  })
+})
+
+describe('Crossroads', () => {
+  const G = (id: number, x: number, y: number, d: number, a: number, b: number) => ({ id, x, y, d, a, b })
+
+  it('plays off the sides as well as the ends', () => {
+    // 3-5 lying flat: three open squares beside each half.
+    const plays = crossPlays([G(1, 0, 0, 0, 3, 5)], [3, 1])
+    const starts = [...playsBySquare(plays).keys()].sort()
+    expect(starts).toEqual(['-1,0', '0,-1', '0,1'].sort())
+    // Along the side, the 1 would sit under the 5, so that way round is out.
+    expect(plays.some((p) => squaresOf(p).some((q) => q.x === 1 && q.y === 1))).toBe(false)
+    expect(plays.every((p) => p.matches.length === 1 && crossPoints(p.matches) === 3)).toBe(true)
+  })
+
+  it('multiplies by the number of matches', () => {
+    // A gap at 1,0 and 2,0 with a 3 on its left, and 5s on its right and above.
+    const grid = [G(1, -1, 0, 0, 0, 3), G(2, 3, 0, 0, 5, 1), G(3, 2, -1, 3, 5, 2)]
+    const best = crossPlays(grid, [3, 5]).find((p) => p.x === 1 && p.y === 0 && p.d === 0)!
+    expect([...best.matches].sort()).toEqual([3, 5, 5])
+    expect(crossPoints(best.matches)).toBe(39)
+    expect(crossPoints([0, 4])).toBe(8)
+    expect(crossPlays(grid, [3, 4]).some((p) => p.x === 1 && p.y === 0 && p.d === 0)).toBe(false)
+  })
+
+  it('offers each way of laying a tile once', () => {
+    const keys = (sides: number[]) =>
+      crossPlays([G(1, 0, 0, 0, 4, 4)], sides).map((p) => squaresOf(p).map((q) => `${q.x},${q.y}=${q.value}`).sort().join(' '))
+    for (const sides of [[4, 4], [2, 4]]) expect(new Set(keys(sides)).size).toBe(keys(sides).length)
+  })
+
+  it('keeps every touching number matched for a whole match', () => {
+    playOut('crossroads', 4, 5, (s) => {
+      const at = new Map(s.grid.flatMap((t) => squaresOf(t).map((q) => [`${q.x},${q.y}`, { id: t.id, n: q.value }] as const)))
+      expect(at.size).toBe(s.grid.length * 2)
+      for (const [k, v] of at) {
+        const [x, y] = k.split(',').map(Number) as [number, number]
+        for (const o of [at.get(`${x + 1},${y}`), at.get(`${x},${y + 1}`)]) if (o && o.id !== v.id) expect(o.n).toBe(v.n)
+      }
+    })
+  })
+
+  it('scores the play and the tiles left when someone goes out', () => {
+    const s = go(rig('crossroads', [[T(1, 3, 5)], [T(2, 6, 4)]], { grid: [G(9, 0, 0, 0, 1, 3)] }), { t: 'play', tile: 1, end: '2,0,0' })
+    expect(s.players[0]!.score).toBe(3 + 10)
+    expect(s.result).toMatchObject({ winner: 0, reason: 'out' })
   })
 })
 

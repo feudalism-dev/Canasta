@@ -46,6 +46,20 @@
 .dm-spot:hover .dm-tile { opacity: 0.85; }
 .dm-spot:focus-visible .dm-ring { stroke: #ffe9a8; stroke-width: 0.16; }
 
+/* Crossroads: squares to start from, then the tile itself */
+.dm-square text {
+  font-family: var(--font-ui);
+  font-size: 0.46px;
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+  fill: #fff;
+}
+.dm-square .dm-ring { stroke-width: 0.06; }
+.dm-square:hover .dm-ring { fill: rgba(127, 227, 168, 0.5); }
+.dm-spot.is-aim .dm-tile { opacity: 1; }
+.dm-spot.is-aim .dm-ring { fill: rgba(127, 227, 168, 0.16); stroke: #4fd08a; stroke-width: 0.13; }
+
 .dm-tag rect { fill: #0c2a1b; stroke: #7fe3a8; stroke-width: 0.04; }
 .dm-tag text {
   font-family: var(--font-ui);
@@ -236,7 +250,8 @@
   padding-top: calc(1.4 * var(--u));
 }
 
-.is-mexican .dm-rack { --max: calc(7.6 * var(--u)); min-height: calc(13 * var(--u)); }
+.is-mexican .dm-rack,
+.is-crossroads .dm-rack { --max: calc(7.6 * var(--u)); min-height: calc(13 * var(--u)); }
 .dm-rack.is-tri { --max: calc(15 * var(--u)); min-height: calc(13.4 * var(--u)); }
 .dm-root .dm-rack.is-two { --max: calc(6 * var(--u)); }
 .dm-root .dm-rack.is-tri.is-two { --max: calc(10 * var(--u)); }
@@ -281,6 +296,10 @@
   .dm-side { gap: 0; }
   .dm-pile .dm-svg { display: none; }
   .dm-stat b { font-size: calc(4 * var(--t)); }
+  /* This board grows both ways, so it needs the height more than the players' last moves do */
+  .is-crossroads .rm-player > p { display: none; }
+  .is-crossroads .rm-player > b { font-size: calc(3.6 * var(--t)); }
+  .is-crossroads .dm-stage { padding: 0; }
 }
 
 /* Phones held upright give the felt the full width */

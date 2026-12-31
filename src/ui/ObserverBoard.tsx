@@ -5,8 +5,9 @@ import { publicMeldCards, publicMeldsAsEngine, spectatorConfig, type PublicBoard
 import { shortNames, type ObserverGroup, type ObserverItem, type ObserverMap, type ObserverPlayer, type ObserverView } from '../core/table/observer'
 import type { TableRosterEntry } from '../sl/tableApi'
 import { CardView } from './CardView'
-import { LineView, TrainsView, TriangleView } from './DominoTiles'
+import { LineView, TrainsView, CrossView, TriangleView } from './DominoTiles'
 import { MeldTray } from './MeldTray'
+import { tableLine } from './parlorTableText'
 import '../styles/observer.css'
 
 const PIPS: Record<number, number[]> = {
@@ -103,13 +104,15 @@ function Group({ group }: { group: ObserverGroup }) {
 const LETTERS = 'ABCDEFGHIJKLMNOPQRST'
 
 function MapView({ map }: { map: ObserverMap }) {
-  if (map.kind === 'dominoes' || map.kind === 'triangles' || map.kind === 'trains') {
+  if (map.kind === 'dominoes' || map.kind === 'triangles' || map.kind === 'crossroads' || map.kind === 'trains') {
     return (
       <div className="ob-map ob-tiles">
         {map.kind === 'dominoes' ? (
           <LineView line={map.line} spinner={map.spinner} lastId={map.lastId} />
         ) : map.kind === 'triangles' ? (
           <TriangleView cells={map.cells} lastId={map.lastId} />
+        ) : map.kind === 'crossroads' ? (
+          <CrossView grid={map.grid} lastId={map.lastId} />
         ) : (
           <TrainsView rows={map.rows.map((r, index) => ({ ...r, index }))} />
         )}
@@ -238,7 +241,7 @@ export function ObserverBoard({ view, canasta, family }: { view: ObserverView; c
       </header>
 
       <div className={`ob-turn${view.final ? ' is-over' : ''}`} role="status">
-        <strong>{view.headline}</strong>
+        <strong>{tableLine(view.headline)}</strong>
         {view.detail ? <span>{view.detail}</span> : null}
       </div>
 
@@ -280,7 +283,7 @@ export function ObserverBoard({ view, canasta, family }: { view: ObserverView; c
         ) : null}
       </main>
 
-      {view.note ? <p className="ob-note">{view.note}</p> : null}
+      {view.note ? <p className="ob-note">{tableLine(view.note)}</p> : null}
       <Players players={view.players} />
     </div>
   )

@@ -1,7 +1,7 @@
 import { clipWire } from '../table/winners'
 import { endsTotal } from './engine'
-import type { Cell, DominoPhase, DominoState, DominoVariant, LineEnd, Placed, Train } from './types'
-import { DOMINO_VARIANTS } from './variants'
+import type { Cell, DominoPhase, DominoState, DominoVariant, GridTile, LineEnd, Placed, Train } from './types'
+import { DOMINO_VARIANTS, isLineGame } from './variants'
 
 export type DominoPublicEvent = {
   seat: number
@@ -26,6 +26,7 @@ export type DominoPublicBoard = {
   trains: Train[]
   mustCover: number | null
   cells: Cell[]
+  grid: GridTile[]
   last: DominoPublicEvent | null
   /** Who won the round just played, or null for a tie. */
   roundWinner: number | null
@@ -50,6 +51,7 @@ export function dominoPublicBoardFromState(s: DominoState): DominoPublicBoard {
     trains: s.trains.map((t) => ({ owner: t.owner < 0 ? -1 : seatOf(t.owner), open: t.open, tiles: t.tiles.map((x, id) => ({ ...x, id })) })),
     mustCover: s.mustCover,
     cells: s.cells.map((c, id) => ({ ...c, id })),
+    grid: s.grid.map((t, id) => ({ ...t, id })),
     last: last
       ? { seat: seatOf(last.player), kind: last.kind, sides: last.sides ?? [], points: last.points, note: last.note }
       : null,
@@ -92,7 +94,9 @@ export function encodeDominoPublicBoard(b: DominoPublicBoard): string {
       ? b.trains.map((t) => `${t.owner < 0 ? 'm' : t.owner}${t.open ? 1 : 0}${t.tiles.map((x) => b36(x.b)).join('')}`).join(';')
       : b.variant === 'triangle'
         ? b.cells.map((c) => place(c.x) + place(c.y) + c.corners.join('')).join('')
-        : b.line.map((p) => p.end + b36(p.a) + b36(p.b)).join('')
+        : b.variant === 'crossroads'
+          ? b.grid.map((t) => place(t.x) + place(t.y) + t.d + t.a + t.b).join('')
+          : b.line.map((p) => p.end + b36(p.a) + b36(p.b)).join('')
   const players = b.players.map((p) => [p.name, p.seat, p.score, p.hand, p.gained].join(':')).join(',')
   return `${head}^${tiles}^${players}`
 }
@@ -130,7 +134,7 @@ export function decodeDominoPublicBoard(raw: string): DominoPublicBoard | null {
         }
       : null,
     line:
-      variant === 'mexican' || variant === 'triangle'
+      !isLineGame(variant)
         ? []
         : chunks(tiles, 3).map((t, id) => ({ id, end: t[0] as LineEnd, a: un(t[1]), b: un(t[2]) })),
     trains:
@@ -159,6 +163,17 @@ export function decodeDominoPublicBoard(raw: string): DominoPublicBoard | null {
             x: parseInt(t.slice(0, 2), 36) - SHIFT,
             y: parseInt(t.slice(2, 4), 36) - SHIFT,
             corners: [un(t[4]), un(t[5]), un(t[6])] as [number, number, number],
+          })),
+    grid:
+      variant !== 'crossroads'
+        ? []
+        : chunks(tiles, 7).map((t, id) => ({
+            id,
+            x: parseInt(t.slice(0, 2), 36) - SHIFT,
+            y: parseInt(t.slice(2, 4), 36) - SHIFT,
+            d: un(t[4]),
+            a: un(t[5]),
+            b: un(t[6]),
           })),
     players: playersPart
       .split(',')

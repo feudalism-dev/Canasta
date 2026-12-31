@@ -62,12 +62,18 @@ function lineValue(s: DominoState, play: DominoPlay): number {
   return play.points * 2 + tilePips(tile) * 0.7 + (isDouble(tile.sides) ? 5 : 0) + follow * 2
 }
 
+/** Take the points, and shed heavy tiles when scores are close. */
+function crossValue(s: DominoState, play: DominoPlay): number {
+  const tile = s.players[s.current]!.hand.find((t) => t.id === play.tile)!
+  return play.points + tilePips(tile) * 0.6
+}
+
 export function dominoBotMove(s: DominoState): DominoMove {
   if (s.phase === 'roundEnd') return { t: 'next' }
   const plays = legalPlays(s)
   if (!plays.length) return canDraw(s) ? { t: 'draw' } : { t: 'pass' }
   const v = s.config.variant
-  const value = (p: DominoPlay) => (v === 'mexican' ? trainValue(s, p) : v === 'triangle' ? p.points : lineValue(s, p))
+  const value = (p: DominoPlay) => (v === 'mexican' ? trainValue(s, p) : v === 'triangle' ? p.points : v === 'crossroads' ? crossValue(s, p) : lineValue(s, p))
   let best = plays[0]!
   let top = -Infinity
   for (const p of plays) {

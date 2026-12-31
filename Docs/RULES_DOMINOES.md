@@ -9,6 +9,7 @@
 | All Fives | Double-six (28) | 7 with two players, otherwise 5 | 100, **150** or 250 points |
 | Mexican Train | Double-twelve (91) | 15 | **3**, 5 or 13 rounds, lowest total wins |
 | Triangle Dominoes | 56 triangles, 0 to 5 | 9 with two players, otherwise 7 | 200, **400** or 600 points |
+| Crossroads | Double-six (28) | 7, or 6 with four players | 100, **150** or 250 points |
 
 ## Draw and Block
 
@@ -39,3 +40,12 @@
 - A bridge joins an edge to the opposite corner: 40 more. Closing a hexagon: 50 more.
 - If nothing fits, draw up to three tiles at 5 points off each. If you still can't play, lose 10 more.
 - Going out scores 25 plus every number left in the other hands.
+
+## Crossroads
+
+- The highest double starts the first round. After that, the round winner starts.
+- Play against the end or the side of any tile, in any direction. Every number that touches another tile has to match it.
+- Add up the numbers you matched, then multiply by how many matches you made. A 3 alone scores 3. A 3 and a 5 score 16. A 3 and two 5s score 39.
+- A blank adds nothing, but it still counts as a match.
+- If nothing fits, draw until something does. Pass only when the draw pile is empty.
+- Going out scores the dots left in every other hand. If nobody can play, the lightest hand scores the difference.
