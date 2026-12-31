@@ -20,6 +20,7 @@ integer MAX_SEATS = 4;
 integer BROWSER_TOKEN_TTL = 600;
 string LSD_FAM = "cn.fam";
 string LSD_ENT = "cn.ent";
+string LSD_ENTO = "cn.ento";
 string LSD_FREE = "cn.free";
 string FREE_FAMILIES = "rowshambo";
 integer BOARD_IN_STATUS_MAX = 900;
@@ -167,7 +168,8 @@ string withHub(string status)
     if (n < 2) return status;
     if (llGetSubString(status, n - 1, n - 1) != "}") return status;
     string fam = llLinksetDataRead(LSD_FAM);
-    string ent = llLinksetDataRead(LSD_ENT);
+    string ent = "";
+    if (llLinksetDataRead(LSD_ENTO) == (string)llGetOwner()) ent = llLinksetDataRead(LSD_ENT);
     ent = freeFamilies() + "," + ent;
     return llGetSubString(status, 0, n - 2)
         + ",\"hub\":true"
@@ -553,6 +555,8 @@ default
         if (change & CHANGED_REGION_START) requestCap();
         if (change & CHANGED_OWNER)
         {
+            llLinksetDataWrite(LSD_ENT, "");
+            llLinksetDataWrite(LSD_ENTO, "");
             llOwnerSay("Parlor: owner changed — reloading registrations for new owner.");
             llResetScript();
         }

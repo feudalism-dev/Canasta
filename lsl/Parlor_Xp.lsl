@@ -16,6 +16,7 @@ integer ENT_STALE_SEC = 45;
 integer ENT_IDLE_SEC = 3600;
 string LSD_FAM = "cn.fam";
 string LSD_ENT = "cn.ent";
+string LSD_ENTO = "cn.ento";
 string LSD_FREE = "cn.free";
 string XP_PREFIX = "cn.ent.";
 string XP_FREE = "cn.free";
@@ -24,6 +25,8 @@ string FREE_FAMILIES = "rowshambo";
 string gEnt = "";
 string gFree = "";
 integer gEntFetchedAt = 0;
+integer gEntReady = FALSE;
+integer gXpWarned = FALSE;
 key gEntReq = NULL_KEY;
 integer gReadingFree = FALSE;
 
@@ -104,10 +107,21 @@ broadcastFamily(string fam)
     tellHttp("XPREF|", NULL_KEY);
 }
 
+dropUntrustedEnt()
+{
+    gEnt = "";
+    gEntReady = FALSE;
+    gEntFetchedAt = 0;
+    llLinksetDataWrite(LSD_ENT, "");
+    llLinksetDataWrite(LSD_ENTO, "");
+}
+
 applyEntCache(string packed)
 {
     gEnt = packedBody(packed);
+    gEntReady = TRUE;
     llLinksetDataWrite(LSD_ENT, gEnt);
+    llLinksetDataWrite(LSD_ENTO, (string)llGetOwner());
     gEntFetchedAt = llGetUnixTime();
     string fam = normFamily(llLinksetDataRead(LSD_FAM));
     if (fam != "" && !familyOwned(fam)) broadcastFamily("");
@@ -118,9 +132,11 @@ clearOwnerEntitlements()
 {
     gEnt = "";
     gFree = "";
+    gEntReady = FALSE;
     gEntFetchedAt = 0;
     gEntReq = NULL_KEY;
     llLinksetDataWrite(LSD_ENT, "");
+    llLinksetDataWrite(LSD_ENTO, "");
     llLinksetDataWrite(LSD_FREE, "");
     llLinksetDataWrite(LSD_FAM, "");
     llMessageLinked(LINK_SET, DISPLAY_CMD_FAMILY, "", NULL_KEY);
@@ -134,8 +150,14 @@ requestEntitlements(integer force)
     if (gEntReq != NULL_KEY) return;
     if (!hasExperience())
     {
-        gEnt = llLinksetDataRead(LSD_ENT);
-        gEntFetchedAt = now;
+        dropUntrustedEnt();
+        if (!gXpWarned)
+        {
+            gXpWarned = TRUE;
+            llOwnerSay("Parlor XP: compile this script with the parlor Experience.");
+        }
+        gEntFetchedAt = llGetUnixTime();
+        tellHttp("XPREF|", NULL_KEY);
         return;
     }
     gReadingFree = TRUE;
@@ -166,7 +188,11 @@ doSetFamily()
         finishPend("bad family");
         return;
     }
-    if (gEnt == "") gEnt = llLinksetDataRead(LSD_ENT);
+    if (!gEntReady)
+    {
+        finishPend("not entitled");
+        return;
+    }
     if (!familyOwned(want))
     {
         finishPend("not entitled");
@@ -180,8 +206,10 @@ default
 {
     state_entry()
     {
-        gEnt = llLinksetDataRead(LSD_ENT);
-        gFree = llLinksetDataRead(LSD_FREE);
+        // Copied tables keep the previous linkset list. Do not unlock from it.
+        dropUntrustedEnt();
+        gFree = "";
+        llLinksetDataWrite(LSD_FREE, "");
         requestEntitlements(TRUE);
         llSetTimerEvent(60.0);
         llSleep(0.1);
@@ -281,7 +309,12 @@ default
         }
         if (ok) applyEntCache(rest);
         else if ((integer)rest == XP_ERROR_KEY_NOT_FOUND) applyEntCache("");
-        else gEntFetchedAt = llGetUnixTime();
+        else
+        {
+            if (!gEntReady) dropUntrustedEnt();
+            gEntFetchedAt = llGetUnixTime();
+            tellHttp("XPREF|", NULL_KEY);
+        }
         if (gPendOp == "setfam") doSetFamily();
         else if (gPendOp == "refresh") finishPend("");
     }
