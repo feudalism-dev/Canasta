@@ -1,5 +1,5 @@
 // Parlor Hub — Experience entitlements and game choice.
-// Drop in the SAME prim as Parlor_Table.lsl and Parlor_Http.lsl.
+// Drop in the SAME prim as Parlor_Table.lsl, Parlor_Lock.lsl, and Parlor_Http.lsl.
 // Compile: Mono + the same Experience as Parlor_Http.
 // Http used to do this work and ran out of Mono memory once a second player sat.
 //

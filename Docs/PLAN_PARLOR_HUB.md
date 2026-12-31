@@ -7,8 +7,9 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 | Script | Role |
 |--------|------|
 | `Parlor_Register.lsl` | On rez/attach: merge `GRANT_FAMILY` into `cn.ent.<ownerUUID>`. Edit `GRANT_FAMILY` per SKU. Ship **no-mod / no-transfer**. |
-| `Parlor_Table.lsl` | Hub controller: roster / HUD / locks. **Mono only**. Sends compact status pipes (not JSON). Syncs family via `FAMSET\|`. |
-| `Parlor_Http.lsl` | JSONP + status JSON expand. Injects `hub` / `family` / `entitlements` from linkset data. Same prim as Table and Xp. |
+| `Parlor_Table.lsl` | Seats, HUD rez, sit/stand. **Mono only**. Writes `cn.seats` for Lock. Syncs family via `FAMSET\|`. |
+| `Parlor_Lock.lsl` | Game lock, lobby, grace, and HTTP actions. **Mono only**. Sends compact status pipes (not JSON). Same prim as Table. |
+| `Parlor_Http.lsl` | JSONP + status JSON expand. Injects `hub` / `family` / `entitlements` from linkset data. Same prim as Table, Lock, and Xp. |
 | `Parlor_Xp.lsl` | Experience entitlements, shared free list, and `set_family`. Same prim. Compile Mono + Experience. |
 | `Parlor_Display.lsl` | Furware + MoAP; family from LSD / `91007`. |
 | `Parlor_Scores.lsl` | Shouts the HUD's match result to the scoreboard. |
@@ -31,6 +32,6 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 
 ## Product packing
 
-1. Free hub: Parlor Table/Http/Xp/Display/Scores (+ HUD/Bots) — **no** Register. Xp is required; without it the game picker cannot unlock games.  
+1. Free hub: Parlor Table/Lock/Http/Xp/Display/Scores (+ HUD/Bots) — **no** Register. Table, Lock, Http, and Xp must share one prim. Xp is required; without it the game picker cannot unlock games. Lock is required; without it sit and HTTP actions have no game controller.  
 2. Paid Canasta box/table: same hub scripts + Register with `GRANT_FAMILY = "canasta"`.  
 3. Repeat Register constant for each family SKU. Dominoes & More is `GRANT_FAMILY = "dominoes"`.

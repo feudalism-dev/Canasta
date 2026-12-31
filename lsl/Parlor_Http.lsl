@@ -1,15 +1,16 @@
 // Parlor Hub — HTTP-IN JSONP + status JSON.
-// Drop in the SAME prim as Parlor_Table.lsl and Parlor_Xp.lsl.
+// Drop in the SAME prim as Parlor_Table.lsl, Parlor_Lock.lsl, and Parlor_Xp.lsl.
 // Compile: Mono. Experience lives in Parlor_Xp.lsl so this script has heap room.
-// Table sends compact STATUS/RESP pipes; this script expands them to JSON.
+// Lock sends compact STATUS/RESP pipes; this script expands them to JSON.
 // See Docs/PLAN_PARLOR_HUB.md
 //
-// Http ↔ Table: HTTP_CMD = 92001
-//   Http → Table: REQ|…  CAP|  BGATE|
-//   Table → Http: RESP|cb|<pipe or {json}>  STATUS|<pipe>  BOARD|  BCLR|  BCLEAR|
-//                 BGATEOK|  BGATEFAIL|
+// Http ↔ Lock: HTTP_CMD = 92001
+//   Http → Lock: REQ|…  BGATE|
+//   Http → Table: CAP|
+//   Lock → Http: RESP|cb|<pipe or {json}>  STATUS|<pipe>  BOARD|  BCLR|  BCLEAR|
+//                BGATEOK|  BGATEFAIL|
 // Http ↔ Xp: XP_CMD = 92002
-//   Http → Xp: SETFAM|cb|uid|family  REFRESH|cb  ENTNEED is sent by Table on 92001
+//   Http → Xp: SETFAM|cb|uid|family  REFRESH|cb  ENTNEED is sent by Lock on 92001
 //   Xp → Http: XPDONE|cb|error  XPREF|
 
 integer HTTP_CMD = 92001;
