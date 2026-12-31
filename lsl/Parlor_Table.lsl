@@ -22,6 +22,8 @@ string gCapUrl = "";
 string gFamily = "";
 list gRezQueue = [];
 list gHudReadyQueue = [];
+integer gHudReadyTries = 0;
+integer gRezWaitFrom = 0;
 
 integer tableChannel()
 {
@@ -156,6 +158,7 @@ rezHudFor(key av, integer seat)
     integer ch = commandChannel(av);
     llRezObject(hudName, llGetPos() + <0.0, 0.0, 1.5>, ZERO_VECTOR, ZERO_ROTATION, ch);
     gRezQueue += [ch, av, seat];
+    gRezWaitFrom = llGetUnixTime();
 }
 
 announceAllSeated()
@@ -356,7 +359,11 @@ default
         llRegionSayTo(objId, ch, msg);
         integer wasEmpty = (llGetListLength(gHudReadyQueue) == 0);
         gHudReadyQueue += [objId, ch, msg];
-        if (wasEmpty) llSetTimerEvent(0.6);
+        if (wasEmpty)
+        {
+            gHudReadyTries = 0;
+            llSetTimerEvent(0.6);
+        }
         if (seat >= 0 && seat < MAX_SEATS)
         {
             gHudObj = llListReplaceList(gHudObj, [objId], seat, seat);
@@ -377,14 +384,39 @@ default
 
     timer()
     {
-        while (llGetListLength(gHudReadyQueue) >= 3)
+        if (llGetListLength(gRezQueue) >= 3 && gRezWaitFrom > 0)
         {
-            key hudId = llList2Key(gHudReadyQueue, 0);
-            integer ch = llList2Integer(gHudReadyQueue, 1);
-            string msg = llList2String(gHudReadyQueue, 2);
-            gHudReadyQueue = llDeleteSubList(gHudReadyQueue, 0, 2);
-            llRegionSayTo(hudId, ch, msg);
+            if (llGetUnixTime() - gRezWaitFrom >= 8)
+            {
+                key missed = llList2Key(gRezQueue, 1);
+                gRezQueue = llDeleteSubList(gRezQueue, 0, 2);
+                gRezWaitFrom = 0;
+                if (missed != NULL_KEY)
+                {
+                    llRegionSayTo(missed, 0, "HUD did not rez. Stand and sit again.");
+                }
+            }
         }
-        if (llGetListLength(gHudReadyQueue) == 0) llSetTimerEvent(2.0);
+        if (llGetListLength(gHudReadyQueue) >= 3)
+        {
+            integer i = 0;
+            while (i + 2 < llGetListLength(gHudReadyQueue))
+            {
+                key hudId = llList2Key(gHudReadyQueue, i);
+                integer ch = llList2Integer(gHudReadyQueue, i + 1);
+                string msg = llList2String(gHudReadyQueue, i + 2);
+                llRegionSayTo(hudId, ch, msg);
+                i += 3;
+            }
+            gHudReadyTries++;
+            if (gHudReadyTries < 8)
+            {
+                llSetTimerEvent(0.75);
+                return;
+            }
+            gHudReadyQueue = [];
+            gHudReadyTries = 0;
+        }
+        llSetTimerEvent(2.0);
     }
 }

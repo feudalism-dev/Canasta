@@ -1,5 +1,5 @@
-// Canasta — HUD Bootloader
-// Put this script ONLY in the HUD object in the table inventory ("Canasta HUD").
+// Parlor — HUD Bootloader
+// Put this script ONLY in the HUD object in the table inventory ("Parlor HUD").
 // Table rezzes it on sit; this script Experience-temp-attaches, then loads MoAP.
 // Compile: Mono + same Experience as the table. See Docs/SECOND_LIFE.md
 
@@ -12,6 +12,8 @@ integer HUD_PAGE_ASSET_REV = 36;
 integer HUD_FACE = 4;
 integer HUD_MEDIA_PIXELS = 1024;
 integer ATTACH_WAIT_SEC = 90;
+integer ATTACH_HUD_POINT = 35;
+float ATTACH_RETRY_SEC = 2.0;
 
 integer gHsChan = 0;
 integer gHsListen = 0;
@@ -28,6 +30,7 @@ string gNameHint = "";
 string gFamily = "";
 
 integer gPendingAttach = FALSE;
+integer gAttachWaitFrom = 0;
 integer gPendingDetach = FALSE;
 integer gMoapPending = FALSE;
 integer gParked = FALSE;
@@ -202,7 +205,7 @@ integer pollMediaHandoff()
         {
             gParked = FALSE;
             applyMoap(TRUE);
-            llOwnerSay("Canasta HUD restored.");
+            llOwnerSay("Parlor HUD restored.");
         }
         return TRUE;
     }
@@ -291,9 +294,24 @@ integer beginAttachFromHandshake(string msg)
     if (gPendingAttach) return TRUE;
 
     gPendingAttach = TRUE;
-    llSetTimerEvent((float)ATTACH_WAIT_SEC);
+    gAttachWaitFrom = llGetUnixTime();
+    llSetTimerEvent(ATTACH_RETRY_SEC);
     llRequestExperiencePermissions(gTargetAvatar, "");
     return TRUE;
+}
+
+integer tryAttachNow()
+{
+    if (!gPendingAttach) return FALSE;
+    if (llGetAttached()) return TRUE;
+    if (gTargetAvatar == NULL_KEY) return FALSE;
+    if (llGetPermissions() & PERMISSION_ATTACH)
+    {
+        llAttachToAvatarTemp(ATTACH_HUD_POINT);
+        return TRUE;
+    }
+    llRequestExperiencePermissions(gTargetAvatar, "");
+    return FALSE;
 }
 
 integer initiateDetach()
@@ -301,6 +319,7 @@ integer initiateDetach()
     if (gPendingDetach) return TRUE;
     gPendingDetach = TRUE;
     gPendingAttach = FALSE;
+    gAttachWaitFrom = 0;
     gDetachTries = 0;
     llClearPrimMedia(HUD_FACE);
     if (!llGetAttached())
@@ -327,7 +346,7 @@ default
             gParked = FALSE;
             gMoapPending = TRUE;
             llSetTimerEvent(3.0);
-            llOwnerSay("Canasta HUD: waiting for table handshake…");
+            llOwnerSay("Parlor HUD: waiting for table handshake…");
         }
         else
         {
@@ -346,6 +365,7 @@ default
         clearListens();
         gHsChan = startParam;
         gPendingAttach = FALSE;
+        gAttachWaitFrom = 0;
         gPendingDetach = FALSE;
         gFromTableRez = TRUE;
         gDetachTries = 0;
@@ -382,7 +402,7 @@ default
                     if (target != gWearer && target != gTargetAvatar && target != llGetOwner()) return;
                 }
             }
-            llOwnerSay("Left the Canasta table.");
+            llOwnerSay("Left the table.");
             initiateDetach();
             return;
         }
@@ -424,7 +444,7 @@ default
         }
         if (!gPendingAttach) return;
         if (avId != gTargetAvatar) return;
-        llAttachToAvatarTemp(0);
+        llAttachToAvatarTemp(ATTACH_HUD_POINT);
     }
 
     experience_permissions_denied(key avId, integer reason)
@@ -435,7 +455,7 @@ default
             return;
         }
         if (!gPendingAttach) return;
-        llRegionSayTo(avId, 0, "Canasta HUD auto-attach failed. Please accept attachment permissions.");
+        llRegionSayTo(avId, 0, "Parlor HUD auto-attach failed. Please accept attachment permissions.");
         llRequestPermissions(avId, PERMISSION_ATTACH);
     }
 
@@ -450,11 +470,11 @@ default
         if (!gPendingAttach) return;
         if (perm & PERMISSION_ATTACH)
         {
-            llAttachToAvatarTemp(0);
+            llAttachToAvatarTemp(ATTACH_HUD_POINT);
         }
         else
         {
-            llRegionSayTo(gTargetAvatar, 0, "Canasta HUD permission denied — stand and sit again.");
+            llRegionSayTo(gTargetAvatar, 0, "Parlor HUD permission denied — stand and sit again.");
             llDie();
         }
     }
@@ -466,16 +486,18 @@ default
             clearListens();
             gWearer = NULL_KEY;
             gPendingAttach = FALSE;
+            gAttachWaitFrom = 0;
             gPendingDetach = FALSE;
             if (gFromTableRez) llDie();
             return;
         }
 
         gPendingAttach = FALSE;
+        gAttachWaitFrom = 0;
         if (gTargetAvatar == NULL_KEY) gTargetAvatar = id;
         if (gTargetAvatar != NULL_KEY && id != gTargetAvatar)
         {
-            llOwnerSay("Canasta HUD: wrong wearer — removing.");
+            llOwnerSay("Parlor HUD: wrong wearer — removing.");
             llDie();
             return;
         }
@@ -491,7 +513,7 @@ default
         gMoapPending = TRUE;
         gResyncLeft = 1;
         llSetTimerEvent(0.5);
-        llOwnerSay("Canasta HUD attached — click Enter Table when ready.");
+        llOwnerSay("Parlor HUD attached — click Enter Table when ready.");
         if (gTableId != "") sayHello();
     }
 
@@ -519,7 +541,14 @@ default
 
         if (gPendingAttach && llGetAttached() == 0)
         {
-            llRegionSayTo(gTargetAvatar, 0, "Canasta HUD attach timed out. Stand and sit again.");
+            if (gAttachWaitFrom <= 0) gAttachWaitFrom = llGetUnixTime();
+            if (llGetUnixTime() - gAttachWaitFrom < ATTACH_WAIT_SEC)
+            {
+                tryAttachNow();
+                llSetTimerEvent(ATTACH_RETRY_SEC);
+                return;
+            }
+            llRegionSayTo(gTargetAvatar, 0, "Parlor HUD attach timed out. Stand and sit again.");
             llDie();
             return;
         }
@@ -594,7 +623,7 @@ default
         if (change & (CHANGED_REGION | CHANGED_TELEPORT))
         {
             llClearPrimMedia(HUD_FACE);
-            llOwnerSay("Region change — Canasta HUD detaching.");
+            llOwnerSay("Region change — Parlor HUD detaching.");
             initiateDetach();
         }
     }
