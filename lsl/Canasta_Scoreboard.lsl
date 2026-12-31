@@ -16,8 +16,8 @@ integer VIEW_CMD = 93005;
 float TIMER_SEC = 12.0;
 
 // Letters match src/sl/scoresApi.ts. WIN_GAMES rank matches won; the rest rank high scores.
-string GAMES = "chsbymrtiopwfvgx";
-string WIN_GAMES = "rtiopwfvgx";
+string GAMES = "chsbymrtiopwfvgxdka";
+string WIN_GAMES = "rtiopwfvgxdka";
 string PERIODS = "wml";
 
 // Win boards keep more rows than they show, so new players can build up wins.

@@ -33,11 +33,23 @@ import {
   type GreedyController,
   type GreedyPeerSession,
 } from './net/greedySession'
+import { DominoBoard } from './ui/DominoBoard'
+import { DominoSetup } from './ui/DominoSetup'
+import type { DominoConfig } from './core/dominoes/types'
+import { DEFAULT_DOMINO } from './core/dominoes/variants'
+import {
+  createDominoHost,
+  joinDominoRoom,
+  startDominoSolo,
+  type DominoController,
+  type DominoPeerSession,
+} from './net/dominoSession'
 import { SlTableScreens } from './ui/SlTableScreens'
 import {
   battleFleetFacts,
   canastaFacts,
   codeMasterFacts,
+  dominoFacts,
   greedyFacts,
   hitStayFacts,
   ichiFacts,
@@ -147,7 +159,7 @@ import { syncIchiDisplay, resetIchiDisplaySync } from './sl/ichiDisplaySync'
 import { syncSkippoDisplay, resetSkippoDisplaySync } from './sl/skippoDisplaySync'
 import { syncPhaseItDisplay, resetPhaseItDisplaySync } from './sl/phaseitDisplaySync'
 import { syncYotsyDisplay, resetYotsyDisplaySync } from './sl/yotsyDisplaySync'
-import { codeMasterTable, greedyTable, hitStayTable } from './sl/tableSync'
+import { codeMasterTable, dominoTable, greedyTable, hitStayTable } from './sl/tableSync'
 import { syncRowShamBoDisplay, resetRowShamBoDisplaySync } from './sl/rowshamboDisplaySync'
 import {
   syncBattleFleetDisplay,
@@ -194,6 +206,7 @@ function AppInner() {
   const urlPlayCodeMaster = urlPlay === 'codemaster'
   const urlPlayHitStay = urlPlay === 'hitstay'
   const urlPlayGreedy = urlPlay === 'greedy'
+  const urlPlayDomino = urlPlay === 'dominoes'
   const [screen, setScreen] = useState<Screen>(
     tableHud || seatedBrowser
       ? 'sl'
@@ -208,7 +221,8 @@ function AppInner() {
           urlPlayWarfront ||
           urlPlayCodeMaster ||
           urlPlayHitStay ||
-          urlPlayGreedy
+          urlPlayGreedy ||
+          urlPlayDomino
         ? 'game'
         : 'menu',
   )
@@ -223,6 +237,7 @@ function AppInner() {
       if (play === 'codemaster') return 'codemaster'
       if (play === 'hitstay') return 'hitstay'
       if (play === 'greedy') return 'greedy'
+      if (play === 'dominoes') return 'dominoes'
       if (play === 'rowshambo') return 'rowshambo'
       if (play === 'yotsy') return 'yotsy'
       if (play === 'phaseit') return 'phaseit'
@@ -308,6 +323,12 @@ function AppInner() {
   const [greedyPlay, setGreedyPlay] = useState(urlPlayGreedy)
   const [greedyLocal, setGreedyLocal] = useState<GreedyController | null>(null)
   const [greedyPeer, setGreedyPeer] = useState<GreedyPeerSession | null>(null)
+  const [dominoConfig, setDominoConfig] = useState<DominoConfig>(DEFAULT_DOMINO)
+  const [dominoPlayers, setDominoPlayers] = useState(2)
+  const [dominoBots, setDominoBots] = useState(0)
+  const [dominoPlay, setDominoPlay] = useState(urlPlayDomino)
+  const [dominoLocal, setDominoLocal] = useState<DominoController | null>(null)
+  const [dominoPeer, setDominoPeer] = useState<DominoPeerSession | null>(null)
   const [partnership, setPartnership] = useState(true)
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal')
   const [house, setHouse] = useState<HouseRules>({ ...DEFAULT_HOUSE })
@@ -455,7 +476,11 @@ function AppInner() {
       family === 'greedy' ||
       greedyPlay ||
       Boolean(greedyLocal) ||
-      Boolean(greedyPeer)
+      Boolean(greedyPeer) ||
+      family === 'dominoes' ||
+      dominoPlay ||
+      Boolean(dominoLocal) ||
+      Boolean(dominoPeer)
     return (
       <div className="app-frame" style={{ '--felt': '#0c1f18' } as CSSProperties}>
         <AppChrome
@@ -464,6 +489,7 @@ function AppInner() {
           parked={Boolean(slBoot?.parked)}
           roomCode={
             greedyPeer?.roomCode ||
+            dominoPeer?.roomCode ||
             hitstayPeer?.roomCode ||
             battlefleetPeer?.roomCode ||
           warfrontPeer?.roomCode ||
@@ -542,7 +568,10 @@ function AppInner() {
               hitstayPeer?.state ||
               greedyPlay ||
               greedyLocal ||
-              greedyPeer?.state)
+              greedyPeer?.state ||
+              dominoPlay ||
+              dominoLocal ||
+              dominoPeer?.state)
               ? () => void leaveToMenu(true)
               : undefined
           }
@@ -581,7 +610,9 @@ function AppInner() {
         hitstayLocal ||
         hitstayPeer?.state ||
         greedyLocal ||
-        greedyPeer?.state) &&
+        greedyPeer?.state ||
+        dominoLocal ||
+        dominoPeer?.state) &&
       screen === 'sl'
     )
       setScreen('game')
@@ -611,6 +642,8 @@ function AppInner() {
     hitstayPeer?.state,
     greedyLocal,
     greedyPeer?.state,
+    dominoLocal,
+    dominoPeer?.state,
     tick,
   ])
 
@@ -742,6 +775,19 @@ function AppInner() {
     setTick((t) => t + 1)
     return off
   }, [greedyPeer])
+
+  useEffect(() => {
+    if (!dominoLocal) return
+    return dominoLocal.onChange(() => setTick((t) => t + 1))
+  }, [dominoLocal])
+
+  useEffect(() => {
+    if (!dominoPeer) return
+    const off = dominoPeer.onChange(() => setTick((t) => t + 1))
+    // The host's lobby can arrive before this subscription exists.
+    setTick((t) => t + 1)
+    return off
+  }, [dominoPeer])
 
   useEffect(() => {
     if (!hitstayLocal) return
@@ -882,6 +928,13 @@ function AppInner() {
   useEffect(() => () => greedyTable.reset(), [greedyLocal, greedyPeer])
 
   useEffect(() => {
+    const s = dominoLocal?.state ?? dominoPeer?.state
+    if (!s || !tableHud || !slBoot?.slCap || (!dominoLocal && !dominoPeer?.isHost)) return
+    dominoTable.sync(s, slBoot, dominoLocal?.localId)
+  }, [tick, dominoLocal, dominoPeer, slBoot, tableHud])
+  useEffect(() => () => dominoTable.reset(), [dominoLocal, dominoPeer])
+
+  useEffect(() => {
     const s = hitstayLocal?.state ?? hitstayPeer?.state
     if (!s || !tableHud || !slBoot?.slCap || (!hitstayLocal && !hitstayPeer?.isHost)) return
     hitStayTable.sync(s, slBoot, hitstayLocal?.localUuid)
@@ -934,7 +987,8 @@ function AppInner() {
       liveMatch(warfrontLocal, warfrontPeer, warfrontFacts) ??
       liveMatch(codemasterLocal, null, codeMasterFacts) ??
       liveMatch(hitstayLocal, hitstayPeer, hitStayFacts) ??
-      liveMatch(greedyLocal, greedyPeer, greedyFacts)
+      liveMatch(greedyLocal, greedyPeer, greedyFacts) ??
+      liveMatch(dominoLocal, dominoPeer, dominoFacts)
     if (match) matchReporter.observe(match, slBoot)
   }, [
     tick,
@@ -965,6 +1019,8 @@ function AppInner() {
     hitstayPeer,
     greedyLocal,
     greedyPeer,
+    dominoLocal,
+    dominoPeer,
   ])
   useEffect(() => () => matchReporter.reset(), [
     local,
@@ -992,6 +1048,8 @@ function AppInner() {
     hitstayPeer,
     greedyLocal,
     greedyPeer,
+    dominoLocal,
+    dominoPeer,
   ])
 
   const submit = (move: Parameters<LocalControllers['submit']>[0]) => {
@@ -1048,12 +1106,17 @@ function AppInner() {
     setGreedyLocal(null)
     setGreedyPeer(null)
     setGreedyPlay(false)
+    dominoLocal?.destroy()
+    dominoPeer?.destroy()
+    setDominoLocal(null)
+    setDominoPeer(null)
+    setDominoPlay(false)
     setCodemasterLocal(null)
     setCodemasterPlay(false)
     setHitstayLocal(null)
     setHitstayPlay(false)
-    if (fam === 'hitstay' || fam === 'greedy') {
-      const n = Math.max(2, Math.min(4, fam === 'greedy' ? greedyPlayers : hitstayPlayerCount))
+    if (fam === 'hitstay' || fam === 'greedy' || fam === 'dominoes') {
+      const n = Math.max(2, Math.min(4, fam === 'greedy' ? greedyPlayers : fam === 'dominoes' ? dominoPlayers : hitstayPlayerCount))
       if (tableHud && slBoot?.slCap) {
         try {
           await tableClaimSolo(slBoot.slCap, slBoot.uid, slBoot.seat, n)
@@ -1099,6 +1162,12 @@ function AppInner() {
         setGreedyLocal(startGreedySolo(name, n, greedyConfig))
         setGreedyPlay(true)
         push(`Greedy — ${n} players.`)
+        return
+      }
+      if (fam === 'dominoes') {
+        setDominoLocal(startDominoSolo(name, n, dominoConfig))
+        setDominoPlay(true)
+        push(`Dominoes & More — ${n} players.`)
         return
       }
       const ctrl = startHitStaySolo(name, n, hitstayExtraBot)
@@ -1616,6 +1685,11 @@ function AppInner() {
     setGreedyLocal(null)
     setGreedyPeer(null)
     setGreedyPlay(false)
+    dominoLocal?.destroy()
+    dominoPeer?.destroy()
+    setDominoLocal(null)
+    setDominoPeer(null)
+    setDominoPlay(false)
     setPeer(null)
     setLocal(null)
     setRummyPeer(null)
@@ -1756,7 +1830,8 @@ function AppInner() {
     !warfrontLocal &&
     !warfrontPeer?.state &&
     !hitstayPeer?.state &&
-    !greedyPeer?.state
+    !greedyPeer?.state &&
+    !dominoPeer?.state
   ) {
     return wrap(
       <SlTableScreens
@@ -1820,6 +1895,7 @@ function AppInner() {
             family !== 'codemaster' &&
             family !== 'hitstay' &&
             family !== 'greedy' &&
+            family !== 'dominoes' &&
             loadMatchResume({ uid: slBoot.uid, seat: slBoot.seat, tableId: slBoot.tableId }),
         )}
         ichiVariant={ichiVariant}
@@ -1945,6 +2021,17 @@ function AppInner() {
             greedyPeer?.configure(config, bots)
           },
         }}
+        domino={{
+          config: dominoPeer && !dominoPeer.isHost ? dominoPeer.config : dominoConfig,
+          bots: dominoPeer && !dominoPeer.isHost ? dominoPeer.bots : dominoBots,
+          players: dominoPlayers,
+          onPlayers: setDominoPlayers,
+          onChange: (config, bots) => {
+            setDominoConfig(config)
+            setDominoBots(bots)
+            dominoPeer?.configure(config, bots)
+          },
+        }}
         onCreatedMp={async (roomCode, st) => {
           peer?.destroy()
           local?.destroy()
@@ -1960,6 +2047,8 @@ function AppInner() {
           setHitstayPeer(null)
           greedyPeer?.destroy()
           setGreedyPeer(null)
+          dominoPeer?.destroy()
+          setDominoPeer(null)
           if (family === 'greedy' || resolveTableFamily(st.family) === 'greedy') {
             const session = await createGreedyHost(roomCode, name, {
               avatarUid: slBoot.uid,
@@ -1968,6 +2057,19 @@ function AppInner() {
               bots: greedyBots,
             })
             setGreedyPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
+          if (family === 'dominoes' || resolveTableFamily(st.family) === 'dominoes') {
+            const session = await createDominoHost(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+              config: dominoConfig,
+              bots: dominoBots,
+            })
+            setDominoPeer(session)
             setPeer(null)
             setLocal(null)
             slMatchKind.current = 'mp'
@@ -2235,12 +2337,25 @@ function AppInner() {
           setHitstayPeer(null)
           greedyPeer?.destroy()
           setGreedyPeer(null)
+          dominoPeer?.destroy()
+          setDominoPeer(null)
           if (family === 'greedy' || resolveTableFamily(st.family) === 'greedy') {
             const session = await joinGreedyRoom(roomCode, name, {
               avatarUid: slBoot.uid,
               seat: slBoot.seat,
             })
             setGreedyPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
+          if (family === 'dominoes' || resolveTableFamily(st.family) === 'dominoes') {
+            const session = await joinDominoRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setDominoPeer(session)
             setPeer(null)
             setLocal(null)
             slMatchKind.current = 'mp'
@@ -2456,6 +2571,8 @@ function AppInner() {
             .map((r) => ({ seat: r.seat, name: r.name, uid: r.uid, joined: true }))
           if (family === 'greedy') {
             greedyPeer?.startMatch(occupants)
+          } else if (family === 'dominoes') {
+            dominoPeer?.startMatch(occupants)
           } else if (family === 'hitstay') {
             hitstayPeer?.startMatch(occupants)
           } else if (family === 'warfront') {
@@ -2497,6 +2614,8 @@ function AppInner() {
           setHitstayPeer(null)
           greedyPeer?.destroy()
           setGreedyPeer(null)
+          dominoPeer?.destroy()
+          setDominoPeer(null)
           setWarfrontLocal(null)
           setPeer(null)
           setRummyPeer(null)
@@ -2525,6 +2644,8 @@ function AppInner() {
           setHitstayPeer(null)
           greedyPeer?.destroy()
           setGreedyPeer(null)
+          dominoPeer?.destroy()
+          setDominoPeer(null)
           setWarfrontLocal(null)
           setPeer(null)
           setRummyPeer(null)
@@ -2538,6 +2659,7 @@ function AppInner() {
           slMatchKind.current = 'none'
         }}
         peerHasState={Boolean(
+          dominoPeer?.state ||
           greedyPeer?.state ||
           hitstayPeer?.state ||
           peer?.state ||
@@ -2566,12 +2688,25 @@ function AppInner() {
           setHitstayPeer(null)
           greedyPeer?.destroy()
           setGreedyPeer(null)
+          dominoPeer?.destroy()
+          setDominoPeer(null)
           if (family === 'greedy') {
             const session = await joinGreedyRoom(roomCode, name, {
               avatarUid: slBoot.uid,
               seat: slBoot.seat,
             })
             setGreedyPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
+          if (family === 'dominoes') {
+            const session = await joinDominoRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setDominoPeer(session)
             setPeer(null)
             setLocal(null)
             slMatchKind.current = 'mp'
@@ -2775,6 +2910,7 @@ function AppInner() {
         }}
         peerRoomCode={
           greedyPeer?.roomCode ||
+          dominoPeer?.roomCode ||
           hitstayPeer?.roomCode ||
           battlefleetPeer?.roomCode ||
           warfrontPeer?.roomCode ||
@@ -2789,6 +2925,7 @@ function AppInner() {
         }
         peerSeats={
           greedyPeer?.seats ||
+          dominoPeer?.seats ||
           hitstayPeer?.seats ||
           battlefleetPeer?.seats ||
           warfrontPeer?.seats ||
@@ -2803,6 +2940,7 @@ function AppInner() {
         }
         isPeerHost={
           greedyPeer?.isHost ??
+          dominoPeer?.isHost ??
           hitstayPeer?.isHost ??
           battlefleetPeer?.isHost ??
           warfrontPeer?.isHost ??
@@ -2817,6 +2955,7 @@ function AppInner() {
         }
         onPeerReadyToggle={(ready) => {
           greedyPeer?.setReady(ready)
+          dominoPeer?.setReady(ready)
           hitstayPeer?.setReady(ready)
           battlefleetPeer?.setReady(ready)
           warfrontPeer?.setReady(ready)
@@ -2854,6 +2993,27 @@ function AppInner() {
           onStartSolo={() => {
             setFamily('greedy')
             void startLocal('greedy')
+          }}
+        />
+      </div>,
+    )
+  }
+
+  const dominoCtrl = dominoPeer?.state ? dominoPeer : dominoLocal
+  if (dominoCtrl?.state) {
+    return wrap(<DominoBoard ctrl={dominoCtrl} onExit={() => void leaveToMenu(true)} />)
+  }
+  if (dominoPlay && screen === 'game') {
+    return wrap(
+      <div className="gr-setup-wrap">
+        <DominoSetup
+          config={dominoConfig}
+          onConfig={setDominoConfig}
+          playerCount={dominoPlayers}
+          onPlayerCount={setDominoPlayers}
+          onStartSolo={() => {
+            setFamily('dominoes')
+            void startLocal('dominoes')
           }}
         />
       </div>,

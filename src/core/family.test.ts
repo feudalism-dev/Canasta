@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { familyHintPresent, normalizeFamily, resolveTableFamily } from './family'
+import { familyHintPresent, familyLabel, normalizeFamily, resolveTableFamily } from './family'
 
 describe('family lock', () => {
   it('defaults unknown to canasta', () => {
@@ -89,6 +89,13 @@ describe('family lock', () => {
     expect(familyHintPresent('hitstay')).toBe(true)
     expect(normalizeFamily('hit-stay')).toBe('hitstay')
     expect(normalizeFamily('hs')).toBe('hitstay')
+  })
+
+  it('recognizes the dominoes family', () => {
+    expect(normalizeFamily('dominoes')).toBe('dominoes')
+    expect(normalizeFamily('triominoes')).toBe('dominoes')
+    expect(familyHintPresent('dominoes')).toBe(true)
+    expect(familyLabel('dominoes')).toBe('Dominoes & More')
   })
 
   it('recognizes greedy family', () => {

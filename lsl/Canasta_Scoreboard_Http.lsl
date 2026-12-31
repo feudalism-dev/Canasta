@@ -15,7 +15,7 @@ integer HTTP_CMD = 93004;
 integer VIEW_CMD = 93005;
 integer SHOW_ROWS = 10;
 // Same letters as Canasta_Scoreboard.lsl.
-string GAMES = "chsbymrtiopwfvgx";
+string GAMES = "chsbymrtiopwfvgxdka";
 string SCREEN_NAME = "screen";
 
 string gCapUrl = "";

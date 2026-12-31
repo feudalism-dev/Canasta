@@ -7,7 +7,7 @@ import { createRowShamBoMatch } from '../core/rowshambo/state'
 import { createRummyMatch } from '../core/rummy/state'
 import { createSkippoMatch } from '../core/skippo/state'
 import { createMatch } from '../core/state'
-import { codeMasterMatch, greedyMidTurn, hitStayMatch } from '../core/table/testBoards'
+import { codeMasterMatch, dominoMatch, greedyMidTurn, hitStayMatch } from '../core/table/testBoards'
 import { createTrickMatch } from '../core/trick/state'
 import { createWarfrontMatch } from '../core/warfront/state'
 import { createYotsyMatch } from '../core/yotsy/state'
@@ -16,6 +16,7 @@ import {
   canastaFacts,
   codeMasterFacts,
   createMatchReporter,
+  dominoFacts,
   greedyFacts,
   hitStayFacts,
   ichiFacts,
@@ -103,6 +104,10 @@ describe('what each game reports', () => {
       const s = greedyMidTurn()
       return { live: greedyFacts(s), over: greedyFacts({ ...s, phase: 'over', winners: ['p1'] }), won: [1] }
     },
+    dominoes: () => {
+      const s = dominoMatch('block', 5)
+      return { live: dominoFacts(s), over: dominoFacts({ ...s, phase: 'over', winners: ['p3'] }), won: [3] }
+    },
   }
 
   it.each(GAME_FAMILIES)('%s knows when it is over and who won', (family) => {
@@ -116,7 +121,7 @@ describe('what each game reports', () => {
     const boards = GAME_FAMILIES.map((f) => all[f]!().over.board)
     expect(new Set(boards).size).toBe(GAME_FAMILIES.length)
     for (const b of boards) expect(SCORE_GAMES).toContain(b)
-    expect(new Set([...HIGH_SCORE_GAMES, ...WINS_GAMES]).size).toBe(16)
+    expect(new Set([...HIGH_SCORE_GAMES, ...WINS_GAMES]).size).toBe(17)
   })
 
   it('scores a cracked code', () => {

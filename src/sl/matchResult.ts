@@ -6,6 +6,7 @@
 import type { BattleFleetState } from '../core/battlefleet/types'
 import { breakerScoreForPlayer } from '../core/codemaster/score'
 import type { CodeMasterState } from '../core/codemaster/types'
+import type { DominoState } from '../core/dominoes/types'
 import type { GreedyState } from '../core/greedy/engine'
 import { isBolivia, isHandAndFoot, isSamba } from '../core/houseRules'
 import type { IchiState } from '../core/ichi/types'
@@ -90,6 +91,14 @@ export const warfrontFacts = (s: WarfrontState) => sidedFacts('v', s)
 export function greedyFacts(s: GreedyState): MatchFacts {
   return {
     board: 'g',
+    over: s.phase === 'over',
+    players: s.players.map((p) => ({ seat: p.seat, human: !p.isBot, won: s.winners.includes(p.id), score: p.score })),
+  }
+}
+
+export function dominoFacts(s: DominoState): MatchFacts {
+  return {
+    board: 'd',
     over: s.phase === 'over',
     players: s.players.map((p) => ({ seat: p.seat, human: !p.isBot, won: s.winners.includes(p.id), score: p.score })),
   }

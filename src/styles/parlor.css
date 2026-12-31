@@ -1666,7 +1666,6 @@ ul {
   font: inherit;
   font-size: 17px;
   line-height: 1.15;
-  min-height: 62px;
   padding: 6px 8px;
   cursor: pointer;
   color: var(--cream);
@@ -1674,6 +1673,9 @@ ul {
   border: 1px solid rgba(201, 162, 39, 0.3);
   border-radius: 6px;
 }
+
+/* Ten rows of games fit the screen without scrolling */
+.scoreboard-games button { min-height: clamp(40px, 7.1vh, 62px); }
 
 .scoreboard-root button:hover {
   background: rgba(201, 162, 39, 0.16);

@@ -4,6 +4,9 @@ import { suitGlyph, type Card } from '../cards'
 import { decodeCodeMasterPublicBoard, isCodeMasterBoardPayload } from '../codemaster/publicBoard'
 import type { CodeMasterSymbol } from '../codemaster/types'
 import { codeMasterVariantLabel } from '../codemaster/variants'
+import { decodeDominoPublicBoard, isDominoBoardPayload } from '../dominoes/publicBoard'
+import type { Cell, Placed, Train } from '../dominoes/types'
+import { dominoInfo, lowWins } from '../dominoes/variants'
 import type { GameFamily } from '../family'
 import { GREEDY_BARRIER } from '../greedy/engine'
 import { decodeGreedyPublicBoard, isGreedyBoardPayload, type GreedyPublicStep } from '../greedy/publicBoard'
@@ -51,6 +54,9 @@ export type ObserverMap =
       spots: { x: number; y: number; side: number; facility: boolean; units: number }[]
       links: [number, number][]
     }
+  | { kind: 'dominoes'; line: Placed[]; spinner: number | null; lastId?: number }
+  | { kind: 'triangles'; cells: Cell[]; lastId?: number }
+  | { kind: 'trains'; rows: { name: string; note: string; train: Train; next: number; open: boolean; cover: boolean }[] }
 
 export type ObserverGroup = { label: string; items: ObserverItem[]; note?: string; active?: boolean }
 
@@ -490,6 +496,62 @@ function greedyView(raw: string, winners: number[]): ObserverView | null {
   return finish({ ...v, players: v.players.map((p) => ({ ...p, detail: '' })) }, winners)
 }
 
+function dominoView(raw: string, winners: number[]): ObserverView | null {
+  const b = decodeDominoPublicBoard(raw)
+  if (!b) return null
+  const info = dominoInfo(b.variant)
+  const between = b.phase !== 'play'
+  const e = b.last
+  const who = e ? nameAt(b.players, e.seat) : ''
+  const tile = e ? (e.sides.length === 2 ? [...e.sides].sort((x, y) => y - x) : e.sides).join('-') : ''
+  let note = ''
+  if (e?.kind === 'play') note = `${who} played ${tile}${e.points > 0 ? ` for ${e.points}` : ''}`
+  else if (e?.kind === 'draw') note = `${who} drew a tile`
+  else if (e?.kind === 'pass') note = `${who} passed${e.note === 'train open' ? ', so their train is open' : ''}`
+  const lastId = e?.kind === 'play' ? b.line.length + b.cells.length - 1 : undefined
+  const mexican = b.variant === 'mexican'
+  const v = view({
+    game: info.label,
+    facts: [
+      mexican ? `Round ${b.round} of ${b.goal}` : `Round ${b.round}`,
+      lowWins(b.variant) ? 'Lowest score wins' : `Playing to ${b.goal}`,
+      ...(b.variant === 'fives' ? [`Open ends ${b.ends}`] : []),
+      ...(b.variant === 'block' ? [] : [`${b.stock} left to draw`]),
+    ],
+    headline: between
+      ? b.roundWinner == null
+        ? 'Round over'
+        : `${nameAt(b.players, b.roundWinner)} wins the round`
+      : `${nameAt(b.players, b.currentSeat)}'s turn`,
+    detail: between ? 'Counting scores' : b.mustCover != null ? 'Has to cover the double' : '',
+    map: mexican
+      ? {
+          kind: 'trains',
+          rows: b.trains.map((t, i) => ({
+            name: t.owner < 0 ? 'Mexican Train' : nameAt(b.players, t.owner),
+            note: b.mustCover === i ? 'Cover the double' : t.owner < 0 ? 'Anyone can play' : t.open ? 'Open' : 'Closed',
+            train: t,
+            next: t.tiles[t.tiles.length - 1]?.b ?? b.engine ?? 0,
+            open: t.open,
+            cover: b.mustCover === i,
+          })),
+        }
+      : b.variant === 'triangle'
+        ? { kind: 'triangles', cells: b.cells, lastId }
+        : { kind: 'dominoes', line: b.line, spinner: b.spinner, lastId },
+    note,
+    players: b.players.map((p) => ({
+      seat: p.seat,
+      name: p.name,
+      score: fmt(p.score),
+      detail: plural(p.hand, 'tile'),
+      turn: !between && p.seat === b.currentSeat,
+    })),
+  })
+  if (b.phase !== 'over') return v
+  return finish({ ...v, note: '', players: v.players.map((p) => ({ ...p, detail: '' })) }, winners)
+}
+
 const HITSTAY_DOING: Record<HitStayPhase, string> = {
   LOBBY: 'Getting ready',
   ANTE_AND_ROLL: 'Setting the limit',
@@ -765,6 +827,7 @@ export function readTable(raw: string): TableScreen | null {
   if (isRowShamBoBoardPayload(text)) return plain('rowshambo', rowShamBoView(text, winners))
   if (isBattleFleetBoardPayload(text)) return plain('battlefleet', battleFleetView(text))
   if (isGreedyBoardPayload(text)) return plain('greedy', greedyView(text, winners))
+  if (isDominoBoardPayload(text)) return plain('dominoes', dominoView(text, winners))
   if (isHitStayBoardPayload(text)) return plain('hitstay', hitStayView(text, winners))
   if (isCodeMasterBoardPayload(text)) return plain('codemaster', codeMasterView(text, winners))
   if (isYotsyBoardPayload(text)) return plain('yotsy', yotsyView(text, winners))

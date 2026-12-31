@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { isRedSuit, type Card } from '../core/cards'
 import { classifyMeld, layoffTargets, orderMeldCards, usableDiscards } from '../core/rummy/melds'
 import { bestPartition, canKnockWithDiscard } from '../core/rummy/partition'
@@ -12,6 +12,7 @@ import { startRummySolo, type RummyLocalSession } from './rummyLocalSession'
 import { rummyHandResult, rummyMatchResult, tablePoints } from './rummyResults'
 import { playDealSfx, playSfx, playYourTurnBell, type SfxId } from './sfx'
 import { plain, signed } from './trickResults'
+import { useSize } from './useSize'
 import '../styles/trick.css'
 import '../styles/rummy.css'
 
@@ -61,26 +62,6 @@ const EVENT_SFX: Record<RummyEvent['kind'], SfxId> = {
 function eventLine(e: RummyEvent, name: string, mine: boolean): string {
   if (!mine) return `${name} ${e.text}`
   return `You ${e.text.replace(/^has /, 'have ').replace(/^knocks /, 'knock ')}`
-}
-
-function useSize(): [(el: HTMLElement | null) => void, { w: number; h: number }] {
-  const [size, setSize] = useState({ w: 0, h: 0 })
-  const watcher = useRef<ResizeObserver | null>(null)
-  const ref = useCallback((el: HTMLElement | null) => {
-    watcher.current?.disconnect()
-    watcher.current = null
-    if (!el) return
-    const read = () => {
-      const s = getComputedStyle(el)
-      const w = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
-      const h = el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)
-      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
-    }
-    read()
-    watcher.current = new ResizeObserver(read)
-    watcher.current.observe(el)
-  }, [])
-  return [ref, size]
 }
 
 function Chips({ cards, meld }: { cards: Card[]; meld?: boolean }) {

@@ -1,5 +1,7 @@
 import { codeMasterPublicBoardFromState, encodeCodeMasterPublicBoard } from '../core/codemaster/publicBoard'
 import type { CodeMasterState } from '../core/codemaster/types'
+import { dominoPublicBoardFromState, encodeDominoPublicBoard } from '../core/dominoes/publicBoard'
+import type { DominoState } from '../core/dominoes/types'
 import { encodeGreedyPublicBoard, greedyPublicBoardFromState } from '../core/greedy/publicBoard'
 import type { GreedyState } from '../core/greedy/engine'
 import { encodeHitStayPublicBoard, hitStayPublicBoardFromState, type HitStayTableState } from '../core/hitstay/publicBoard'
@@ -56,6 +58,20 @@ export function greedySnapshot(state: GreedyState, chair: number, localId?: stri
     ...plates(s.players, (p) => p.seat, (p) => p.name, (p) => p.score),
     turnSeat: s.phase === 'over' ? -1 : (s.players[s.current]?.seat ?? -1),
     board: withWinners(encodeGreedyPublicBoard(greedyPublicBoardFromState(s)), s.phase === 'over' ? winners : []),
+  }
+}
+
+export function dominoSnapshot(state: DominoState, chair: number, localId?: string): TableSnapshot {
+  let s = state
+  if (localId) {
+    const map = seatPlayers(s.players, (p) => p.seat, (p) => p.id === localId, chair)
+    s = { ...s, players: s.players.map((p) => ({ ...p, seat: map.get(p.seat)! })) }
+  }
+  const winners = s.phase === 'over' ? s.players.filter((p) => s.winners.includes(p.id)).map((p) => p.seat) : []
+  return {
+    ...plates(s.players, (p) => p.seat, (p) => p.name, (p) => p.score),
+    turnSeat: s.phase === 'play' ? (s.players[s.current]?.seat ?? -1) : -1,
+    board: withWinners(encodeDominoPublicBoard(dominoPublicBoardFromState(s)), winners),
   }
 }
 
@@ -158,5 +174,6 @@ export function createTableSync<S>(snapshot: (state: S, chair: number, localId?:
 }
 
 export const greedyTable = createTableSync(greedySnapshot)
+export const dominoTable = createTableSync(dominoSnapshot)
 export const hitStayTable = createTableSync(hitStaySnapshot)
 export const codeMasterTable = createTableSync(codeMasterSnapshot)

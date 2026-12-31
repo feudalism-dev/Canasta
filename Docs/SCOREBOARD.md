@@ -27,8 +27,11 @@ Results count at **match end** (not after every hand). Computers are never liste
 | `v` | Warfront | Wins |
 | `g` | Greedy | Wins |
 | `x` | Hit, Stay | Wins |
+| `d` | Dominoes & More | Wins |
+| `k` | Tile Rummy (reserved, game not built yet) | Wins |
+| `a` | Parcheesi (reserved, game not built yet) | Wins |
 
-The letters and the split live in `src/sl/scoresApi.ts` and in `GAMES` / `WIN_GAMES` in the scoreboard scripts. Keep them the same.
+The letters and the split live in `src/sl/scoresApi.ts` and in `GAMES` / `WIN_GAMES` in the scoreboard scripts. Keep them the same. Reserved letters are only in the scripts, so those games can be added later without replacing scoreboards; the web page lists a game once it exists.
 
 | Board | Where | Window |
 |--------|--------|---------|
@@ -53,6 +56,8 @@ CN_WIN|g|<avatar-uuid>|Bandor Tyrell|<unix time>
 ```
 
 The scoreboard is a **separate, unlinked** object. It ignores a score for a win board and a win for a high-score board. Older single-game tables with their own `*_Scores.lsl` still work for the Canasta family and Yotsy; for the win boards, put `Parlor_Scores.lsl` in the table instead of the old script.
+
+**Adding Dominoes & More:** replace the three scoreboard scripts. Hub tables need nothing new.
 
 **Updating from an older version:** replace all three scoreboard scripts (Core compiled with your Experience, Http, Admin) and `Parlor_Scores.lsl` in each table. Saved Canasta, Hand & Foot, Samba and Bolivia scores are kept.
 

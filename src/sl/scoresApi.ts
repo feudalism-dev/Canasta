@@ -33,6 +33,7 @@ const WINS_LABELS = {
   v: 'Warfront',
   g: 'Greedy',
   x: 'Hit, Stay',
+  d: 'Dominoes & More',
 } as const
 
 export type ScoreGame = keyof typeof HIGH_SCORE_LABELS | keyof typeof WINS_LABELS

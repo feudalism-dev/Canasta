@@ -18,6 +18,7 @@
 //   Phase It                          "phaseit"
 //   Yotsy                             "yotsy"
 //   Row! Sham! Bo!                    "rowshambo"
+//   Dominoes & More                   "dominoes"
 //   (any new hub family)              lowercase a–z0-9_ slug matching the web family id
 //
 // Free hub table: do NOT include this script (hub only reads entitlements).

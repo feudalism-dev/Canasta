@@ -5,6 +5,7 @@ import { publicMeldCards, publicMeldsAsEngine, spectatorConfig, type PublicBoard
 import { shortNames, type ObserverGroup, type ObserverItem, type ObserverMap, type ObserverPlayer, type ObserverView } from '../core/table/observer'
 import type { TableRosterEntry } from '../sl/tableApi'
 import { CardView } from './CardView'
+import { LineView, TrainsView, TriangleView } from './DominoTiles'
 import { MeldTray } from './MeldTray'
 import '../styles/observer.css'
 
@@ -102,6 +103,19 @@ function Group({ group }: { group: ObserverGroup }) {
 const LETTERS = 'ABCDEFGHIJKLMNOPQRST'
 
 function MapView({ map }: { map: ObserverMap }) {
+  if (map.kind === 'dominoes' || map.kind === 'triangles' || map.kind === 'trains') {
+    return (
+      <div className="ob-map ob-tiles">
+        {map.kind === 'dominoes' ? (
+          <LineView line={map.line} spinner={map.spinner} lastId={map.lastId} />
+        ) : map.kind === 'triangles' ? (
+          <TriangleView cells={map.cells} lastId={map.lastId} />
+        ) : (
+          <TrainsView rows={map.rows.map((r, index) => ({ ...r, index }))} />
+        )}
+      </div>
+    )
+  }
   if (map.kind === 'fleet') {
     return (
       <figure className="ob-map">
@@ -213,7 +227,7 @@ export function ObserverBoard({ view, canasta, family }: { view: ObserverView; c
   const cards = view.groups.reduce((n, g) => n + g.items.length, 0)
   const showTable = !view.final && canasta
   return (
-    <div className={`ob-root is-${family}${view.map ? ' has-map' : ''}`}>
+    <div className={`ob-root is-${family}${view.map ? ' has-map' : ''}${view.map && family === 'dominoes' ? ' has-tiles' : ''}`}>
       <header className="ob-head">
         <h1>{view.game}</h1>
         <p>

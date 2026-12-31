@@ -32,4 +32,4 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 
 1. Free hub: Parlor Table/Http/Display/Scores (+ HUD/Bots) — **no** Register.  
 2. Paid Canasta box/table: same hub scripts + Register with `GRANT_FAMILY = "canasta"`.  
-3. Repeat Register constant for each family SKU.
+3. Repeat Register constant for each family SKU. Dominoes & More is `GRANT_FAMILY = "dominoes"`.

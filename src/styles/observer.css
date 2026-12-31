@@ -678,3 +678,35 @@
   font-size: calc(10 * var(--u));
   color: #e6bf4b;
 }
+
+/* Dominoes run wide, so the players sit in a strip under the board */
+.ob-root.has-tiles {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+}
+
+.has-tiles .ob-players {
+  grid-area: 4 / 1;
+  grid-template-columns: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.has-tiles .ob-note { grid-row: 5; }
+
+.ob-tiles {
+  box-sizing: border-box;
+  align-items: stretch;
+  padding: calc(1.2 * var(--u));
+  border-radius: calc(1.6 * var(--u));
+  background: rgba(4, 16, 10, 0.34);
+  box-shadow: inset 0 0 0 1px rgba(242, 207, 104, 0.22);
+}
+
+.ob-tiles .dm-trains { flex: 1; min-height: 0; height: auto; }
+.ob-tiles text { font-weight: 800; }
+/* Four across is narrow, so a name gets the whole first line and the score sits beside the tile count */
+.has-tiles .ob-name { grid-column: 1 / -1; }
+.has-tiles .ob-detail { grid-column: 1; grid-row: 2; }
+.has-tiles .ob-score { grid-column: 2; grid-row: 2; }
+.is-tight .dm-next { border-width: 1px; line-height: 1; }

@@ -1,11 +1,14 @@
 /** One live and one finished table board per game, built with the real engines. Used by tests only. */
-import { codeMasterSnapshot, greedySnapshot, hitStaySnapshot } from '../../sl/tableSync'
+import { codeMasterSnapshot, dominoSnapshot, greedySnapshot, hitStaySnapshot } from '../../sl/tableSync'
 import { battleFleetPublicBoardFromState, encodeBattleFleetPublicBoard } from '../battlefleet/publicBoard'
 import { applyBattleFleetMove } from '../battlefleet/rules'
 import { createBattleFleetMatch } from '../battlefleet/state'
 import { makeCard, type Rank, type Suit } from '../cards'
 import { createCodeMasterMatch } from '../codemaster/state'
 import type { CodeMasterState } from '../codemaster/types'
+import { dominoBotMove } from '../dominoes/bot'
+import { applyDominoMove, createDominoes } from '../dominoes/engine'
+import type { DominoState, DominoVariant } from '../dominoes/types'
 import type { GameFamily } from '../family'
 import { createGreedy, type GreedyState } from '../greedy/engine'
 import { addExtraBot, createLobby, fillBots, startMatch, type EngineState } from '../hitstay/gameEngine'
@@ -54,6 +57,19 @@ export function greedyMidTurn(): GreedyState {
     steps: [step([4, 4, 4], 400, 'Three 4s')],
     turns: [{ seq: 1, playerId: 'p0', result: 'bank', points: 650, steps: [step([5, 5, 5], 500, 'Three 5s'), step([1, 5], 150, 'One 1 + One 5')] }],
   }
+}
+
+/** A domino match with bots in every seat, stopped after `moves` moves or at the end. */
+export function dominoMatch(variant: DominoVariant, moves: number, seed = 7): DominoState {
+  let a = seed
+  const rng = () => (a = (a * 16807) % 2147483647) / 2147483647
+  let s = createDominoes(NAMES.map((name, seat) => ({ id: `p${seat}`, name, seat, isBot: seat > 0 })), { variant }, rng)
+  for (let i = 0; i < moves && s.phase !== 'over'; i++) {
+    const r = applyDominoMove(s, dominoBotMove(s), rng)
+    if (!r.ok) throw new Error(r.error)
+    s = r.state
+  }
+  return s
 }
 
 export function hitStayMatch(): EngineState {
@@ -239,6 +255,7 @@ export function sampleBoards(): Record<GameFamily, { live: string; over: string 
       ),
     },
     greedy: { live: greedySnapshot(greedy, 0).board, over: greedySnapshot(greedyOver, 0).board },
+    dominoes: { live: dominoSnapshot(dominoMatch('fives', 14), 0).board, over: dominoSnapshot(dominoMatch('fives', 9999), 0).board },
     hitstay: { live: hitStaySnapshot(hitstay, 0).board, over: hitStaySnapshot(hitstayOver, 0).board },
     codemaster: { live: codeMasterSnapshot(cm, 0).board, over: codeMasterSnapshot(cmOver, 0).board },
   }

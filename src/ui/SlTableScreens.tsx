@@ -27,6 +27,10 @@ import { HitStaySetup } from './HitStaySetup'
 import { GreedySetup } from './GreedySetup'
 import type { GreedyConfig } from '../core/greedy/engine'
 import { greedyRoster } from '../core/greedy/roster'
+import { DominoSetup } from './DominoSetup'
+import type { DominoConfig } from '../core/dominoes/types'
+import { dominoInfo } from '../core/dominoes/variants'
+import { dominoRoster } from '../core/dominoes/roster'
 import type { CodeMasterHouse, CodeMasterVariant } from '../core/codemaster/types'
 import { chairsFromOccupants, freeForAllBots, matchupSentence, type Occupant } from '../core/tableSeating'
 import { ichiTip } from '../core/ichi/variants'
@@ -175,6 +179,13 @@ type Props = {
     onPlayers: (n: number) => void
     onChange: (config: GreedyConfig, bots: number) => void
   }
+  domino: {
+    config: DominoConfig
+    bots: number
+    players: number
+    onPlayers: (n: number) => void
+    onChange: (config: DominoConfig, bots: number) => void
+  }
   onFamily: (family: GameFamily) => void
   partnership: boolean
   onPartnership: (v: boolean) => void
@@ -268,6 +279,7 @@ export function SlTableScreens({
   hitstayBots,
   onHitstayBots,
   greedy,
+  domino,
   onFamily,
   partnership,
   onPartnership,
@@ -346,6 +358,7 @@ export function SlTableScreens({
   const isCodemasterTable = family === 'codemaster'
   const isHitstayTable = family === 'hitstay'
   const isGreedyTable = family === 'greedy'
+  const isDominoTable = family === 'dominoes'
   const isCanastaTable = family === 'canasta'
 
   const enterTable = async (name: string) => {
@@ -490,15 +503,19 @@ export function SlTableScreens({
     : hitstayMp
       ? hitStayMpRoster(hitstaySeated, hitstayBots)
       : hitStaySoloRoster(hitstaySeated, hitstayPlayerCount, hitstayExtraBot)
-  const greedySeats = !isGreedyTable
-    ? []
-    : hitstayMp
-      ? greedyRoster(hitstaySeated, greedy.bots)
-      : greedyRoster(hitstaySeated.slice(0, 1), greedy.players - 1)
+  const greedySeats = isDominoTable
+    ? hitstayMp
+      ? dominoRoster(hitstaySeated, domino.bots)
+      : dominoRoster(hitstaySeated.slice(0, 1), domino.players - 1)
+    : !isGreedyTable
+      ? []
+      : hitstayMp
+        ? greedyRoster(hitstaySeated, greedy.bots)
+        : greedyRoster(hitstaySeated.slice(0, 1), greedy.players - 1)
   const greedyNames = greedySeats.map((r) => (r.isBot ? `${r.name} (bot)` : r.name))
   const hitstayFfa = isHitstayTable
     ? { bots: Object.fromEntries(hitstayRoster.filter((r) => r.isBot).map((r) => [r.seatIndex, r.displayName])) }
-    : isGreedyTable
+    : isGreedyTable || isDominoTable
       ? { bots: Object.fromEntries(greedySeats.filter((r) => r.isBot).map((r) => [r.seat, r.name])) }
       : undefined
   const hitstayNames = hitstayRoster.map((r) => (r.isBot ? `${r.displayName} (bot)` : r.displayName))
@@ -520,7 +537,7 @@ export function SlTableScreens({
   const ffa = hitstayFfa ?? (ffaBots ? { bots: ffaBots } : undefined)
   const ffaHumans = seating.filter((o) => o.seat >= 0 && o.seat < 4).length
   const ffaTotal = ffaHumans + Object.keys(ffaBots ?? {}).length
-  const matchup = isGreedyTable
+  const matchup = isGreedyTable || isDominoTable
     ? `Free-for-all with ${greedyNames.length} players: ${greedyNames.join(', ')}.`
     : isHitstayTable
     ? `Free-for-all with ${hitstayNames.length} players: ${hitstayNames.join(', ')}.`
@@ -603,6 +620,7 @@ export function SlTableScreens({
     : isCodemasterTable ? 'Crack the secret code in as few guesses as you can.'
     : isHitstayTable ? 'Bet chips and get closest to the limit.'
     : isGreedyTable ? 'Push your luck with six dice.'
+    : isDominoTable ? `${dominoInfo(domino.config.variant).label}. ${dominoInfo(domino.config.variant).blurb}`
     : 'Build books, make canastas and go out as a team.'
 
   const modeLabel =
@@ -895,6 +913,8 @@ export function SlTableScreens({
                                     ? 'Hit, Stay'
                                     : isGreedyTable
                                       ? 'Greedy'
+                                      : isDominoTable
+                                        ? 'Dominoes & More'
                                       : 'Hand & Foot / Canasta'}
           </h1>
           <p>{blurb}</p>
@@ -1023,6 +1043,19 @@ export function SlTableScreens({
               multiplayer={
                 hitstayMp
                   ? { humans: hitstayHumans, bots: greedy.bots, onBots: (n) => greedy.onChange(greedy.config, n) }
+                  : undefined
+              }
+              disabled={!canEditRules || seatedBrowser}
+            />
+          ) : isDominoTable ? (
+            <DominoSetup
+              config={domino.config}
+              onConfig={(c) => domino.onChange(c, domino.bots)}
+              playerCount={domino.players}
+              onPlayerCount={domino.onPlayers}
+              multiplayer={
+                hitstayMp
+                  ? { humans: hitstayHumans, bots: domino.bots, onBots: (n) => domino.onChange(domino.config, n) }
                   : undefined
               }
               disabled={!canEditRules || seatedBrowser}

@@ -8,10 +8,11 @@ integer ADMIN_RSP = 93002;
 key SUPER_USER = "4d4e9fdc-41ae-42c3-bbc9-fc01ce159130";
 
 // Same letters and order as Canasta_Scoreboard.lsl. WIN_GAMES rank matches won.
-string GAMES = "chsbymrtiopwfvgx";
-string WIN_GAMES = "rtiopwfvgx";
+string GAMES = "chsbymrtiopwfvgxdka";
+string WIN_GAMES = "rtiopwfvgxdka";
 list LABELS = ["Canasta", "Hand & Foot", "Samba", "Bolivia", "Yotsy", "Code Master", "Rummy", "Trick Games",
-    "Ichi", "Skippo", "Phase It", "RowShamBo", "Battle Fleet", "Warfront", "Greedy", "Hit, Stay"];
+    "Ichi", "Skippo", "Phase It", "RowShamBo", "Battle Fleet", "Warfront", "Greedy", "Hit, Stay",
+    "Dominoes & More", "Tile Rummy", "Parcheesi"];
 integer PAGE1 = 9;
 
 integer gDlgH = 0;

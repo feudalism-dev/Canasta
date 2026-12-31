@@ -11,7 +11,7 @@ The Scoreboard is a separate wall panel. It hears finished matches from nearby p
 - Computer players are never listed.
 - Shows the top 10 on each board. Every game has its own board.
 - High score games: Canasta, Hand & Foot, Samba, Bolivia, Yotsy and Code Master. Your best score in one match is kept. Solo games count.
-- Matches won games: Rummy, Trick Games (Hearts, Rooster, Spades, Euchre, Oh Hell), Ichi, Skippo, Phase It, Row! Sham! Bo!, Battle Fleet, Warfront, Greedy, and Hit, Stay. A win counts only when you beat at least one real person.
+- Matches won games: Rummy, Trick Games (Hearts, Rooster, Spades, Euchre, Oh Hell), Ichi, Skippo, Phase It, Row! Sham! Bo!, Battle Fleet, Warfront, Greedy, Hit, Stay, and Dominoes & More. A win counts only when you beat at least one real person.
 - Samba and Bolivia remain labeled beta in the game menu.
 
 Boards you can view on the screen:
