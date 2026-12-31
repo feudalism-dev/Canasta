@@ -33,19 +33,14 @@ export function pendingJoinNames(roster: LobbyRoster[], peers: LobbyPeer[]): str
     .map((r) => r.name)
 }
 
-export function seatedRoster(roster: LobbyRoster[]): LobbyRoster[] {
-  return roster.filter((r) => r.seat >= 0)
+export function startBlockReason(opts: { busy: boolean; peers: LobbyPeer[] }): string {
+  if (opts.busy) return 'Wait a moment…'
+  if (opts.peers.length < 2) return 'Waiting for another player to connect.'
+  const waiting = opts.peers.filter((p) => !p.ready).map((p) => p.name)
+  if (waiting.length) return `Waiting for ${waiting.join(', ')} to get ready.`
+  return ''
 }
 
-export function canStartMatch(opts: {
-  busy: boolean
-  peers: LobbyPeer[]
-  roster: LobbyRoster[]
-}): boolean {
-  if (opts.busy) return false
-  if (opts.peers.length < 2) return false
-  if (!opts.peers.every((p) => p.ready)) return false
-  const seated = seatedRoster(opts.roster)
-  if (seated.length >= 2 && opts.peers.length < seated.length) return false
-  return pendingJoinNames(opts.roster, opts.peers).length === 0
+export function canStartMatch(opts: { busy: boolean; peers: LobbyPeer[] }): boolean {
+  return startBlockReason(opts) === ''
 }

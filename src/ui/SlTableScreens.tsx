@@ -50,7 +50,7 @@ import { PhaseItVariantSelect } from './PhaseItVariantSelect'
 import { YotsyVariantSelect } from './YotsyVariantSelect'
 import { RowShamBoVariantSelect } from './RowShamBoVariantSelect'
 import { SeatMap } from './SeatMap'
-import { canStartMatch, peerForRoster, pendingJoinNames } from './lobbyStart'
+import { canStartMatch, peerForRoster, pendingJoinNames, startBlockReason } from './lobbyStart'
 import { hitStayMpRoster, hitStaySoloRoster } from '../core/hitstay/roster'
 import type { SlBootstrap } from '../sl/bootstrap'
 import { openMatchInBrowser } from '../sl/sessionUrl'
@@ -490,7 +490,6 @@ export function SlTableScreens({
     ) || peerLobby.find((s) => (s.avatarUid || '').toLowerCase() === boot.uid.toLowerCase())
   const iAmReady = !!myPeer?.ready
   const allPeersReady = peerLobby.length >= 2 && peerLobby.every((s) => s.ready)
-  const notReadyNames = peerLobby.filter((s) => !s.ready).map((s) => s.name)
   const occupants: Occupant[] = (table?.roster || [])
     .filter((r) => r.seat >= 0)
     .map((r) => {
@@ -664,21 +663,20 @@ export function SlTableScreens({
   const roomCode = table?.roomCode || ''
   const wasLeft = Boolean(roomCode) && leftRoom() === roomCode
   const pendingJoin = pendingJoinNames(table?.roster || [], peerLobby)
-  const startReady = canStartMatch({
-    busy,
-    peers: peerLobby,
-    roster: table?.roster || [],
-  })
+  const startReady = canStartMatch({ busy, peers: peerLobby })
+  const startWait = startBlockReason({ busy, peers: peerLobby })
   const waitingOn = peerLobby.filter((p) => !p.ready && p !== myPeer).map((p) => p.name)
-  const lobbyNote = pendingJoin.length
-    ? `Waiting for ${pendingJoin.join(', ')} to join.`
-    : waitingOn.length
-      ? `Waiting for ${waitingOn.join(', ')} to get ready.`
-      : iAmReady && isGuest
-        ? `Waiting for ${hostName} to start the match.`
-        : allPeersReady && iAmHost
-          ? 'Everyone is ready.'
-          : ''
+  const lobbyNote = startWait && iAmHost
+    ? startWait
+    : pendingJoin.length
+      ? `Waiting for ${pendingJoin.join(', ')} to join.`
+      : waitingOn.length
+        ? `Waiting for ${waitingOn.join(', ')} to get ready.`
+        : iAmReady && isGuest
+          ? `Waiting for ${hostName} to start the match.`
+          : allPeersReady && iAmHost
+            ? 'Everyone is ready.'
+            : ''
 
   const joinLobby = async (auto: boolean) => {
     setBusy(true)
@@ -1424,14 +1422,8 @@ export function SlTableScreens({
                     className="btn primary"
                     disabled={!startReady}
                     onClick={async () => {
-                      if (!allPeersReady) {
-                        setErr(
-                          `Everyone needs to be ready first. Still waiting on ${notReadyNames.join(', ')}.`,
-                        )
-                        return
-                      }
-                      if (pendingJoin.length) {
-                        setErr(`${pendingJoin.join(', ')} still needs to join the lobby.`)
+                      if (!startReady) {
+                        setErr(startWait || 'The match is not ready to start yet.')
                         return
                       }
                       setBusy(true)
