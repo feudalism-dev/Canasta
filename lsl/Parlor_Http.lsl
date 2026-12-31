@@ -32,6 +32,8 @@ integer STATUS_MIN_FREE = 12000;
 string gCapUrl = "";
 integer gCapRetry = 0;
 string gLastStatus = "{\"ok\":true,\"mode\":\"idle\",\"roster\":[]}";
+/** statusOut(gLastStatus), rebuilt only when the table, board, family or entitlements change. */
+string gReply = "";
 string gBoard = "";
 string gBoardAcc = "";
 integer gBoardNext = 0;
@@ -138,6 +140,7 @@ broadcastFamily(string fam)
     llMessageLinked(LINK_SET, DISPLAY_CMD_FAMILY, fam, NULL_KEY);
     llRegionSay(tableChannel(), "CN_FAMILY|" + (string)llGetKey() + "|" + fam);
     llMessageLinked(LINK_THIS, HTTP_CMD, "FAMSET|" + fam, NULL_KEY);
+    refreshReply();
 }
 
 applyEntCache(string packed)
@@ -150,6 +153,7 @@ applyEntCache(string packed)
     {
         broadcastFamily("");
     }
+    refreshReply();
 }
 
 /** LSD survives script reset — wipe prior owner's library on ownership change. */
@@ -311,6 +315,20 @@ string statusOut(string status)
     return s;
 }
 
+// Status polls arrive from every seated HUD and from the tabletop, about once a
+// second. Rebuilding the reply each time copies several long strings, and Mono
+// stores two bytes per character, which is what ran the script out of memory.
+refreshReply()
+{
+    gReply = statusOut(gLastStatus);
+}
+
+string replyStatus()
+{
+    if (gReply == "") refreshReply();
+    return gReply;
+}
+
 integer statusIsIdle()
 {
     return (llSubStringIndex(gLastStatus, "\"mode\":\"idle\"") >= 0);
@@ -337,7 +355,7 @@ handleSetFamily(key id, string cb, string uid, string p)
     if (p == "" || p == "none" || p == "-")
     {
         broadcastFamily("");
-        sendJsonp(id, cb, statusOut(gLastStatus));
+        sendJsonp(id, cb, replyStatus());
         return;
     }
     string want = normFamily(p);
@@ -353,7 +371,7 @@ handleSetFamily(key id, string cb, string uid, string p)
         return;
     }
     broadcastFamily(want);
-    sendJsonp(id, cb, statusOut(gLastStatus));
+    sendJsonp(id, cb, replyStatus());
 }
 
 list parseQuery(string qs)
@@ -414,6 +432,7 @@ clearBoard()
     gBoardAcc = "";
     gBoardNext = 0;
     gBoardTot = 0;
+    refreshReply();
 }
 
 initBrowser()
@@ -452,7 +471,7 @@ string mintToken()
 
 string statusWithToken(string token, integer exp)
 {
-    string j = statusOut(gLastStatus);
+    string j = replyStatus();
     integer n = llStringLength(j);
     if (n < 2) return "{\"ok\":false,\"error\":\"no status\"}";
     return llGetSubString(j, 0, n - 2)
@@ -505,6 +524,7 @@ integer takeBoardChunk(string payload)
         gBoardAcc = "";
         gBoardNext = 0;
         gBoardTot = 0;
+        refreshReply();
     }
     return TRUE;
 }
@@ -549,7 +569,7 @@ finishClaim(integer seat, string room)
         failPend("token expired");
         return;
     }
-    sendJsonp(gPendHttp, gPendCb, statusOut(gLastStatus));
+    sendJsonp(gPendHttp, gPendCb, replyStatus());
     clearPend();
 }
 
@@ -563,7 +583,7 @@ handleHttp(key id, string query)
     {
         // Pick up registrations done while seated (Register HUD → Experience).
         if (statusIsIdle()) requestEntitlements(FALSE);
-        sendJsonp(id, cb, statusOut(gLastStatus));
+        sendJsonp(id, cb, replyStatus());
         return;
     }
     if (action == "board")
@@ -602,6 +622,7 @@ handleHttp(key id, string query)
             return;
         }
         llLinksetDataWrite("cn.hf", p);
+        refreshReply();
         sendJsonp(id, cb, statusOut("{\"ok\":true}"));
         return;
     }
@@ -625,7 +646,7 @@ handleHttp(key id, string query)
         requestEntitlements(TRUE);
         if (gEntReq == NULL_KEY)
         {
-            sendJsonp(id, cb, statusOut(gLastStatus));
+            sendJsonp(id, cb, replyStatus());
             clearPend();
         }
         return;
@@ -667,6 +688,7 @@ default
         gFree = llLinksetDataRead(LSD_FREE);
         requestCap();
         requestEntitlements(TRUE);
+        refreshReply();
         llSetTimerEvent(CAP_RETRY_SEC);
         llOwnerSay("Parlor HTTP ready. Free=" + (string)llGetFreeMemory());
     }
@@ -720,6 +742,7 @@ default
             {
                 gFree = packedBody(rest);
                 llLinksetDataWrite(LSD_FREE, gFree);
+                refreshReply();
             }
             gReadingFree = FALSE;
             // Always key by current owner (new owner after CHANGED_OWNER / reset).
@@ -731,7 +754,7 @@ default
         else gEntFetchedAt = llGetUnixTime();
         if (gPendOp == "refresh_ent" && gPendHttp != NULL_KEY)
         {
-            sendJsonp(gPendHttp, gPendCb, statusOut(gLastStatus));
+            sendJsonp(gPendHttp, gPendCb, replyStatus());
             clearPend();
         }
     }
@@ -761,14 +784,23 @@ default
             string cb = llGetSubString(rest, 0, bar - 1);
             string body = llGetSubString(rest, bar + 1, -1);
             string core = expandStatus(body);
-            if (llSubStringIndex(core, "\"tableId\"") >= 0) gLastStatus = core;
-            sendJsonp(id, cb, statusOut(core));
+            if (llSubStringIndex(core, "\"tableId\"") >= 0)
+            {
+                gLastStatus = core;
+                refreshReply();
+                sendJsonp(id, cb, gReply);
+            }
+            else sendJsonp(id, cb, statusOut(core));
             return;
         }
         if (llGetSubString(str, 0, 6) == "STATUS|")
         {
             string body = llGetSubString(str, 7, -1);
-            if (body != "") gLastStatus = expandStatus(body);
+            if (body != "")
+            {
+                gLastStatus = expandStatus(body);
+                refreshReply();
+            }
             return;
         }
         if (llGetSubString(str, 0, 5) == "BOARD|")

@@ -8,7 +8,7 @@ Free (or paid) tables use one **hub** script set. Buying a game registers that f
 |--------|------|
 | `Parlor_Register.lsl` | On rez/attach: merge `GRANT_FAMILY` into `cn.ent.<ownerUUID>`. Edit `GRANT_FAMILY` per SKU. Ship **no-mod / no-transfer**. |
 | `Parlor_Table.lsl` | Hub controller: roster / HUD / locks. **Mono only**. Sends compact status pipes (not JSON). Syncs family via `FAMSET\|`. |
-| `Parlor_Http.lsl` | JSONP + status JSON expand + **Experience entitlements** + `set_family`. Injects `hub` / `family` / `entitlements`. |
+| `Parlor_Http.lsl` | JSONP + status JSON expand + **Experience entitlements** + `set_family`. Injects `hub` / `family` / `entitlements`. Status polls reuse one built reply; rebuild it only when the table, board, family or entitlements change, or Mono runs out of memory. |
 | `Parlor_Display.lsl` | Furware + MoAP; family from LSD / `91007`. |
 | `Parlor_Scores.lsl` | Shouts the HUD's match result to the scoreboard. |
 | `Canasta_HUD.lsl` | Shared; listens for `CN_FAMILY\|tableId\|family`. |
