@@ -5,7 +5,7 @@
 
 integer AVSITTER_STAND = 90065;
 integer AVSITTER_SITTER = 90070;
-string HUD_OBJECT_NAME = "Canasta HUD";
+string HUD_OBJECT_NAME = "Parlor HUD";
 integer DISPLAY_CMD_CAP = 91005;
 integer DISPLAY_CMD_MEDIA = 91008;
 integer HTTP_CMD = 92001;
@@ -38,6 +38,22 @@ string scrub(string s)
     s = llDumpList2String(llParseStringKeepNulls(s, ["|"], []), " ");
     s = llDumpList2String(llParseStringKeepNulls(s, ["^"], []), " ");
     return llDumpList2String(llParseStringKeepNulls(s, ["~"], []), " ");
+}
+
+string hudObjectName()
+{
+    integer n;
+    integer i;
+    string nm;
+    if (llGetInventoryType(HUD_OBJECT_NAME) == INVENTORY_OBJECT) return HUD_OBJECT_NAME;
+    n = llGetInventoryNumber(INVENTORY_OBJECT);
+    if (n == 1) return llGetInventoryName(INVENTORY_OBJECT, 0);
+    for (i = 0; i < n; i++)
+    {
+        nm = llGetInventoryName(INVENTORY_OBJECT, i);
+        if (llSubStringIndex(llToLower(nm), "hud") >= 0) return nm;
+    }
+    return HUD_OBJECT_NAME;
 }
 
 initSeats()
@@ -130,14 +146,15 @@ string sendReady(key av, integer seat)
 rezHudFor(key av, integer seat)
 {
     if (av == NULL_KEY || seat < 0 || seat >= MAX_SEATS) return;
-    if (llGetInventoryType(HUD_OBJECT_NAME) != INVENTORY_OBJECT)
+    string hudName = hudObjectName();
+    if (llGetInventoryType(hudName) != INVENTORY_OBJECT)
     {
         llRegionSayTo(av, 0, "HUD object missing from table inventory.");
-        llOwnerSay("Put Canasta HUD in the table inventory.");
+        llOwnerSay("Put Parlor HUD in the table inventory.");
         return;
     }
     integer ch = commandChannel(av);
-    llRezObject(HUD_OBJECT_NAME, llGetPos() + <0.0, 0.0, 1.5>, ZERO_VECTOR, ZERO_ROTATION, ch);
+    llRezObject(hudName, llGetPos() + <0.0, 0.0, 1.5>, ZERO_VECTOR, ZERO_ROTATION, ch);
     gRezQueue += [ch, av, seat];
 }
 

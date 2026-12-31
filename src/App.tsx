@@ -2567,7 +2567,7 @@ function AppInner() {
         }}
         onHostStartMp={(tableStatus) => {
           const occupants = (tableStatus?.roster || [])
-            .filter((r) => r.seat >= 0 && r.joined)
+            .filter((r) => r.seat >= 0 && (r.joined || r.active))
             .map((r) => ({ seat: r.seat, name: r.name, uid: r.uid, joined: true }))
           if (family === 'greedy') {
             greedyPeer?.startMatch(occupants)

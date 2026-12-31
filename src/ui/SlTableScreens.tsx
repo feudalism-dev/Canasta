@@ -50,6 +50,7 @@ import { PhaseItVariantSelect } from './PhaseItVariantSelect'
 import { YotsyVariantSelect } from './YotsyVariantSelect'
 import { RowShamBoVariantSelect } from './RowShamBoVariantSelect'
 import { SeatMap } from './SeatMap'
+import { canStartMatch, peerForRoster, pendingJoinNames } from './lobbyStart'
 import { hitStayMpRoster, hitStaySoloRoster } from '../core/hitstay/roster'
 import type { SlBootstrap } from '../sl/bootstrap'
 import { openMatchInBrowser } from '../sl/sessionUrl'
@@ -454,7 +455,14 @@ export function SlTableScreens({
   const me = table?.roster?.find((r) => r.uid.toLowerCase() === boot.uid.toLowerCase())
   const iAmHost = (table?.hostUid || '').toLowerCase() === boot.uid.toLowerCase()
   const iAmSolo = (table?.soloUid || '').toLowerCase() === boot.uid.toLowerCase()
-  const iJoined = !!me?.joined
+  const iJoined =
+    !!me?.joined ||
+    Boolean(
+      peerForRoster(
+        { seat: boot.seat, uid: boot.uid, name: displayName, joined: false },
+        peerSeats || [],
+      ),
+    )
   const tableBusy = mode !== 'idle'
   const canSolo = !seatedBrowser && entered && !tableBusy && activeCount <= 1
   const canCreate = !seatedBrowser && entered && !tableBusy && activeCount >= 2
@@ -474,20 +482,24 @@ export function SlTableScreens({
     entered &&
     (mode === 'solo' || mode === 'resetting' || (mode === 'match' && !peerLive && (iAmHost || iJoined)))
   const youSeat = me?.seat ?? (boot.seat >= 0 ? boot.seat : 0)
-  const myPeer = (peerSeats || []).find((s) => (s.avatarUid || '').toLowerCase() === boot.uid.toLowerCase())
-  const iAmReady = !!myPeer?.ready
   const peerLobby = peerSeats || []
-  const allPeersReady = peerLobby.length > 0 && peerLobby.every((s) => s.ready)
+  const myPeer =
+    peerForRoster(
+      { seat: youSeat, uid: boot.uid, name: displayName, joined: iJoined },
+      peerLobby,
+    ) || peerLobby.find((s) => (s.avatarUid || '').toLowerCase() === boot.uid.toLowerCase())
+  const iAmReady = !!myPeer?.ready
+  const allPeersReady = peerLobby.length >= 2 && peerLobby.every((s) => s.ready)
   const notReadyNames = peerLobby.filter((s) => !s.ready).map((s) => s.name)
   const occupants: Occupant[] = (table?.roster || [])
     .filter((r) => r.seat >= 0)
     .map((r) => {
-      const peer = (peerSeats || []).find((s) => (s.avatarUid || '').toLowerCase() === r.uid.toLowerCase())
+      const peer = peerForRoster(r, peerLobby)
       return {
         seat: r.seat,
         name: r.name,
         uid: r.uid,
-        joined: r.joined,
+        joined: r.joined || Boolean(peer),
         ready: peer?.ready,
       }
     })
@@ -651,12 +663,12 @@ export function SlTableScreens({
   const isGuest = showMpLobby && !iAmHost && !isPeerHost
   const roomCode = table?.roomCode || ''
   const wasLeft = Boolean(roomCode) && leftRoom() === roomCode
-  const peerUids = new Set(
-    (peerSeats || []).map((s) => (s.avatarUid || '').toLowerCase()).filter(Boolean),
-  )
-  const pendingJoin = (table?.roster || [])
-    .filter((r) => r.seat >= 0 && !r.joined && !peerUids.has((r.uid || '').toLowerCase()))
-    .map((r) => r.name)
+  const pendingJoin = pendingJoinNames(table?.roster || [], peerLobby)
+  const startReady = canStartMatch({
+    busy,
+    peers: peerLobby,
+    roster: table?.roster || [],
+  })
   const waitingOn = peerLobby.filter((p) => !p.ready && p !== myPeer).map((p) => p.name)
   const lobbyNote = pendingJoin.length
     ? `Waiting for ${pendingJoin.join(', ')} to join.`
@@ -1410,7 +1422,7 @@ export function SlTableScreens({
                   <button
                     type="button"
                     className="btn primary"
-                    disabled={!allPeersReady || busy || pendingJoin.length > 0}
+                    disabled={!startReady}
                     onClick={async () => {
                       if (!allPeersReady) {
                         setErr(
@@ -1418,23 +1430,26 @@ export function SlTableScreens({
                         )
                         return
                       }
-                      const sitting = (table?.roster || []).filter((r) => r.seat >= 0)
-                      const notJoined = sitting.filter(
-                        (r) => !r.joined && !peerUids.has((r.uid || '').toLowerCase()),
-                      )
-                      if (notJoined.length) {
-                        setErr(
-                          `${notJoined.map((r) => r.name).join(', ')} still needs to join the lobby.`,
-                        )
+                      if (pendingJoin.length) {
+                        setErr(`${pendingJoin.join(', ')} still needs to join the lobby.`)
                         return
                       }
-                      let latest = table || undefined
-                      if (boot.slCap) {
-                        latest = await tableStatus(boot.slCap, boot.uid, youSeat)
-                        setTable(latest)
-                        await tableStart(boot.slCap, boot.uid, youSeat)
+                      setBusy(true)
+                      setErr('')
+                      try {
+                        let latest = table || undefined
+                        if (boot.slCap) {
+                          const started = await tableStart(boot.slCap, boot.uid, youSeat)
+                          if (!started.ok) throw new Error(started.error || 'Could not start the match')
+                          latest = started
+                          setTable(started)
+                        }
+                        await onHostStartMp(latest)
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Could not start the match')
+                      } finally {
+                        setBusy(false)
                       }
-                      await onHostStartMp(latest)
                     }}
                   >
                     Start Match

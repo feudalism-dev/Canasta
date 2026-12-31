@@ -343,6 +343,7 @@ finishReset()
         gSoloUid = NULL_KEY;
         gRoomCode = mintRoomCode();
         gJoined = [uid];
+        pushStatus();
         okReq(httpId, cb);
         return;
     }
@@ -540,6 +541,16 @@ handleHttpReq(key httpId, string cb, string action, key uid, integer seatHint, s
         {
             failReq(httpId, cb, "not in lobby");
             return;
+        }
+        integer i;
+        for (i = 0; i < MAX_SEATS; i++)
+        {
+            list row = seatRow(i);
+            key av = (key)llList2String(row, 0);
+            if (av != NULL_KEY && (integer)llList2String(row, 1))
+            {
+                if (!isJoined(av) && llGetListLength(gJoined) < MAX_SEATS) gJoined += [av];
+            }
         }
         if (llGetListLength(gJoined) < 2)
         {

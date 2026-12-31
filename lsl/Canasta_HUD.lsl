@@ -553,6 +553,7 @@ default
         else
         {
             llSetTimerEvent(4.0);
+            requestAssetRev();
         }
 
         if (gMoapPending && gTableId != "")
