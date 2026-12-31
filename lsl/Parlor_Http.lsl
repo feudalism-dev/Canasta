@@ -5,7 +5,7 @@
 // See Docs/PLAN_PARLOR_HUB.md
 //
 // Http ↔ Lock: HTTP_CMD = 92001
-//   Http → Lock: REQ|…  BGATE|
+//   Http → Lock: REQ|…  BGATE|  NEEDSTATUS
 //   Http → Table: CAP|
 //   Lock → Http: RESP|cb|<pipe or {json}>  STATUS|<pipe>  BOARD|  BCLR|  BCLEAR|
 //                BGATEOK|  BGATEFAIL|
@@ -441,6 +441,7 @@ handleHttp(key id, string query)
     if (action == "" || action == "status")
     {
         if (statusIsIdle()) toTable("ENTNEED|0");
+        toTable("NEEDSTATUS");
         sendJsonp(id, cb, replyStatus());
         return;
     }

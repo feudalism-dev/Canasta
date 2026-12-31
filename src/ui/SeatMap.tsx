@@ -57,7 +57,7 @@ export function SeatMap({
     <div className="lobby-map-wrap">
       <div className="lobby-map" role="group" aria-label="Table seating">
         <div className="lobby-north">{card(2)}</div>
-        <div className="lobby-west">{card(3)}</div>
+        <div className="lobby-west">{card(1)}</div>
         <div className="lobby-mid">
           {ffa ? <span>Everyone for themselves</span> : (
             <>
@@ -67,7 +67,7 @@ export function SeatMap({
             </>
           )}
         </div>
-        <div className="lobby-east">{card(1)}</div>
+        <div className="lobby-east">{card(3)}</div>
         <div className="lobby-south">{card(0)}</div>
       </div>
       {summary ? <p className="lb-matchup">{summary}</p> : null}

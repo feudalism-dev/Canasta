@@ -651,7 +651,12 @@ export function SlTableScreens({
   const isGuest = showMpLobby && !iAmHost && !isPeerHost
   const roomCode = table?.roomCode || ''
   const wasLeft = Boolean(roomCode) && leftRoom() === roomCode
-  const pendingJoin = (table?.roster || []).filter((r) => r.seat >= 0 && !r.joined).map((r) => r.name)
+  const peerUids = new Set(
+    (peerSeats || []).map((s) => (s.avatarUid || '').toLowerCase()).filter(Boolean),
+  )
+  const pendingJoin = (table?.roster || [])
+    .filter((r) => r.seat >= 0 && !r.joined && !peerUids.has((r.uid || '').toLowerCase()))
+    .map((r) => r.name)
   const waitingOn = peerLobby.filter((p) => !p.ready && p !== myPeer).map((p) => p.name)
   const lobbyNote = pendingJoin.length
     ? `Waiting for ${pendingJoin.join(', ')} to join.`
@@ -692,6 +697,7 @@ export function SlTableScreens({
         setStatus('')
       }
     } catch (e) {
+      if (auto) autoJoined.current = ''
       setErr(e instanceof Error ? e.message : 'Join failed')
     } finally {
       setJoining(false)
@@ -1413,7 +1419,9 @@ export function SlTableScreens({
                         return
                       }
                       const sitting = (table?.roster || []).filter((r) => r.seat >= 0)
-                      const notJoined = sitting.filter((r) => !r.joined)
+                      const notJoined = sitting.filter(
+                        (r) => !r.joined && !peerUids.has((r.uid || '').toLowerCase()),
+                      )
                       if (notJoined.length) {
                         setErr(
                           `${notJoined.map((r) => r.name).join(', ')} still needs to join the lobby.`,

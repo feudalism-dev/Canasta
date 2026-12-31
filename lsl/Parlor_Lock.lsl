@@ -520,6 +520,7 @@ handleHttpReq(key httpId, string cb, string action, key uid, integer seatHint, s
             }
             gJoined += [uid];
         }
+        pushStatus();
         okReq(httpId, cb);
         return;
     }
@@ -745,6 +746,11 @@ default
         if (llGetSubString(str, 0, 6) == "FAMSET|")
         {
             gFamily = llGetSubString(str, 7, -1);
+            pushStatus();
+            return;
+        }
+        if (str == "NEEDSTATUS")
+        {
             pushStatus();
             return;
         }
