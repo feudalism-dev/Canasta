@@ -155,7 +155,7 @@
 
 .cm-row {
   display: grid;
-  grid-template-columns: 1.6rem auto 12rem;
+  grid-template-columns: 1.6rem auto minmax(8.5rem, 12rem);
   gap: 0.7rem;
   align-items: center;
   padding: 0.12rem 0.5rem;
@@ -262,12 +262,14 @@
   gap: 0.5rem;
 }
 
-/* Key-peg well on a light plate so black and white both read. */
+/* Key pegs are a count cluster, not one hole per code slot. */
 .cm-marks {
   --cm-mark: max(0.5rem, calc(var(--cm-peg, 2.5rem) * 0.3));
-  display: grid;
-  grid-template-columns: repeat(var(--cm-mark-cols, 2), var(--cm-mark));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: calc(var(--cm-mark) * 0.35);
+  min-height: calc(var(--cm-mark) * 1.6);
   padding: calc(var(--cm-mark) * 0.4);
   border-radius: 5px;
   background: var(--cm-plate);

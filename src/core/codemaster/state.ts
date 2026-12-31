@@ -92,5 +92,37 @@ export function createCodeMasterMatch(
     log: [msg],
     lastMessage: msg,
     startedAt: Date.now(),
+    makerIndex: -1,
+    round: 0,
+    scores: players.map(() => 0),
+    roundScore: null,
+  }
+}
+
+/** Two players: seat 0 sets the first code, then they swap. */
+export function createCodeMasterDuel(
+  names: string[],
+  computers: boolean[],
+  variant: CodeMasterVariant = 'classic',
+  house?: Partial<CodeMasterHouse>,
+): CodeMasterState {
+  const pairNames = [names[0] || 'Player 1', names[1] || 'Player 2']
+  const pairComp = [Boolean(computers[0]), Boolean(computers[1])]
+  const base = createCodeMasterMatch(pairNames, pairComp, variant, 1, house)
+  const config = { ...base.config, playerCount: 2, mode: 'duel' as const }
+  const maker = base.players[0]!
+  const msg = `${codeMasterVariantLabel(variant)} duel — ${maker.name} sets the first code. Fewer guesses and a harder code score more.`
+  return {
+    ...base,
+    config,
+    phase: 'setCode',
+    secret: [],
+    current: 0,
+    makerIndex: 0,
+    round: 0,
+    scores: [0, 0],
+    roundScore: null,
+    log: [msg],
+    lastMessage: msg,
   }
 }

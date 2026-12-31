@@ -540,10 +540,10 @@ export function SlTableScreens({
     : isRowshamboTable ? rowshamboPlayerCount
     : isBattlefleetTable && battlefleetMode === 'ffa' ? battlefleetPlayerCount
     : isWarfrontTable && warfrontAlign === 'ffa' ? warfrontPlayerCount
-    : isCodemasterTable ? codemasterPlayerCount
+    : isCodemasterTable ? 2
     : 0
   const ffaBots = ffaCount
-    ? freeForAllBots(seating, hitstayMp && !isCodemasterTable ? Math.max(2, ffaCount) : ffaCount)
+    ? freeForAllBots(seating, hitstayMp || isCodemasterTable ? Math.max(2, ffaCount) : ffaCount)
     : null
   const ffa = hitstayFfa ?? (ffaBots ? { bots: ffaBots } : undefined)
   const ffaHumans = seating.filter((o) => o.seat >= 0 && o.seat < 4).length
@@ -628,7 +628,10 @@ export function SlTableScreens({
     : isRowshamboTable ? 'Pick your move and see who comes out on top.'
     : isBattlefleetTable ? 'Command your fleet in a naval battle.'
     : isWarfrontTable ? 'Capture ground and lead your army to victory.'
-    : isCodemasterTable ? 'Crack the secret code in as few guesses as you can.'
+    : isCodemasterTable
+      ? activeCount >= 2
+        ? 'One player sets the code, the other breaks it, then you swap.'
+        : 'Crack the secret code in as few guesses as you can.'
     : isHitstayTable ? 'Bet chips and get closest to the limit.'
     : isGreedyTable ? 'Push your luck with six dice.'
     : isDominoTable ? `${dominoInfo(domino.config.variant).label}. ${dominoInfo(domino.config.variant).blurb}`
@@ -643,11 +646,7 @@ export function SlTableScreens({
 
   const startNote = canResumeMatch
     ? 'You have a paused game here for about 60 seconds. Resume it, or abandon it to start over.'
-    : isCodemasterTable
-      ? canCreate
-        ? 'Code Master is solo only for now. Other players need to leave the table before you can start.'
-        : 'Code Master is solo only for now.'
-      : canCreate
+    : canCreate
         ? 'Host a lobby and the other players at this table join it automatically.'
         : canSolo
           ? 'Computers fill the empty seats. When another player sits down, you can create a multiplayer match.'
@@ -716,7 +715,7 @@ export function SlTableScreens({
   }
 
   const canAutoJoin =
-    canJoin && Boolean(roomCode) && familyKnown && !busy && !peerLive && !canResumeMatch && !wasLeft && !isCodemasterTable
+    canJoin && Boolean(roomCode) && familyKnown && !busy && !peerLive && !canResumeMatch && !wasLeft
   const joinRef = useRef(joinLobby)
   joinRef.current = joinLobby
   useEffect(() => {
@@ -995,7 +994,7 @@ export function SlTableScreens({
             <p className="lb-note">
               {hostName} is hosting and chooses the rules.{iAmReady ? '' : ' Tap I’m ready when you’re set to play.'}
             </p>
-          ) : canCreate && !isCodemasterTable ? (
+          ) : canCreate ? (
             <p className="lb-note">Whoever hosts sets the rules for everyone at the table.</p>
           ) : null}
           {isRummyTable ? (
@@ -1280,7 +1279,7 @@ export function SlTableScreens({
             ) : (
               <p className="lb-note">You’re playing in your browser. Stay seated in Second Life while the host plays on their HUD.</p>
             )}
-            {canCreate && !isCodemasterTable ? (
+            {canCreate ? (
               <ol className="lb-steps" aria-label="How to start a multiplayer match">
                 <li>Choose the game and rules.</li>
                 <li>Host a lobby for the table.</li>
@@ -1288,7 +1287,7 @@ export function SlTableScreens({
                 <li>The host starts the match.</li>
               </ol>
             ) : null}
-            {canCreate && !isCodemasterTable ? (
+            {canCreate ? (
               <button
                 type="button"
                 className="btn primary"

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { gradeGuess } from './grade'
-import { applyCodeMasterMove } from './rules'
-import { createCodeMasterMatch } from './state'
+import { applyCodeMasterMove, sanitizeCodeMasterForWire } from './rules'
+import { duelRoundScore } from './score'
+import { createCodeMasterDuel, createCodeMasterMatch } from './state'
 
 describe('codemaster grade', () => {
   it('scores black(exact) then white(near) without double-counting', () => {
@@ -50,6 +51,13 @@ describe('codemaster duplicates house rule', () => {
       })
       expect(res.ok).toBe(false)
     }
+    const duel = createCodeMasterDuel(['Ann', 'Bob'], [false, false], 'classic')
+    const blankCode = applyCodeMasterMove(duel, {
+      type: 'submitCode',
+      playerId: 'p0',
+      code: ['red', '', 'green', 'yellow'],
+    })
+    expect(blankCode.ok).toBe(false)
   })
 })
 
@@ -100,5 +108,66 @@ describe('codemaster rules', () => {
     expect(s.config.alphabet).toContain('A')
     expect(s.config.alphabet).toContain('9')
     expect(s.config.slots).toBe(5)
+  })
+})
+
+describe('codemaster duel', () => {
+  const code = ['red', 'blue', 'green', 'yellow']
+
+  it('lets the maker set a code the breaker cannot see on the wire', () => {
+    let s = createCodeMasterDuel(['Ann', 'Bob'], [false, false], 'classic')
+    expect(s.phase).toBe('setCode')
+    const set = applyCodeMasterMove(s, { type: 'submitCode', playerId: 'p0', code })
+    expect(set.ok).toBe(true)
+    if (!set.ok) return
+    s = set.state
+    expect(s.phase).toBe('play')
+    expect(s.current).toBe(1)
+    expect(sanitizeCodeMasterForWire(s, 'p1').secret).toEqual([])
+    expect(sanitizeCodeMasterForWire(s, 'p0').secret).toEqual(code)
+  })
+
+  it('scores a fast crack above a slow one, and swaps makers for round two', () => {
+    let s = createCodeMasterDuel(['Ann', 'Bob'], [false, false], 'classic')
+    const set = applyCodeMasterMove(s, { type: 'submitCode', playerId: 'p0', code })
+    if (!set.ok) throw new Error(set.error)
+    const crack = applyCodeMasterMove(set.state, { type: 'submitGuess', playerId: 'p1', code })
+    expect(crack.ok).toBe(true)
+    if (!crack.ok) return
+    s = crack.state
+    expect(s.phase).toBe('roundEnd')
+    expect(s.roundScore?.cracked).toBe(true)
+    expect(s.scores[1]).toBeGreaterThan(s.scores[0]!)
+    const next = applyCodeMasterMove(s, { type: 'nextRound', playerId: 'p1' })
+    expect(next.ok).toBe(true)
+    if (!next.ok) return
+    expect(next.state.phase).toBe('setCode')
+    expect(next.state.makerIndex).toBe(1)
+  })
+
+  it('pays the maker when the breaker runs out of guesses', () => {
+    const slow = duelRoundScore({
+      cracked: false,
+      guessesUsed: 10,
+      maxGuesses: 10,
+      variant: 'classic',
+      allowDuplicates: false,
+      secret: code,
+      slots: 4,
+      alphabetSize: 6,
+    })
+    const fast = duelRoundScore({
+      cracked: true,
+      guessesUsed: 2,
+      maxGuesses: 10,
+      variant: 'classic',
+      allowDuplicates: false,
+      secret: code,
+      slots: 4,
+      alphabetSize: 6,
+    })
+    expect(slow.makerPoints).toBeGreaterThan(fast.makerPoints)
+    expect(fast.breakerPoints).toBeGreaterThan(slow.breakerPoints)
+    expect(fast.complexity).toBe(slow.complexity)
   })
 })

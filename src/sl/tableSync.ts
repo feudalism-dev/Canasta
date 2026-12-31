@@ -105,7 +105,15 @@ export function codeMasterSnapshot(state: CodeMasterState, chair: number, localI
   const over = s.phase === 'gameEnd'
   const winners = over ? s.players.filter((p) => p.id === s.winnerId).map((p) => p.seat) : []
   return {
-    ...plates(s.players, (p) => p.seat, (p) => p.name, (p) => p.guesses.length),
+    ...plates(
+      s.players,
+      (p) => p.seat,
+      (p) => p.name,
+      (p) =>
+        s.config.mode === 'duel'
+          ? (s.scores[s.players.findIndex((pl) => pl.id === p.id)] ?? 0)
+          : p.guesses.length,
+    ),
     turnSeat: over ? -1 : (s.players[s.current]?.seat ?? -1),
     board: withWinners(encodeCodeMasterPublicBoard(codeMasterPublicBoardFromState(s)), winners),
   }

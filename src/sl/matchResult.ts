@@ -131,7 +131,10 @@ export function codeMasterFacts(s: CodeMasterState): MatchFacts {
       seat: p.seat,
       human: !p.isComputer,
       won: p.id === s.winnerId,
-      score: breakerScoreForPlayer(s, p.id).points,
+      score:
+        s.config.mode === 'duel'
+          ? (s.scores[s.players.findIndex((pl) => pl.id === p.id)] ?? 0)
+          : breakerScoreForPlayer(s, p.id).points,
     })),
   }
 }

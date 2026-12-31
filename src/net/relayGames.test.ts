@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createRelay, type Relay } from '../../relay/server.mjs'
 import type { Occupant } from '../core/tableSeating'
 import { createBattleFleetPeerHost, joinBattleFleetPeerRoom } from './battlefleetPeerSession'
+import { createCodeMasterPeerHost, joinCodeMasterPeerRoom } from './codemasterPeerSession'
 import { createGreedyHost, joinGreedyRoom } from './greedySession'
 import { createHitStayPeerHost, joinHitStayPeerRoom } from './hitstayPeerSession'
 import { createIchiPeerHost, joinIchiPeerRoom } from './ichiPeerSession'
@@ -45,6 +46,7 @@ const games: [string, () => Promise<Session>, () => Promise<Session>][] = [
   ['Battle Fleet', () => createBattleFleetPeerHost('Ann', host), () => joinBattleFleetPeerRoom('ROOM', 'Bob', guest)],
   ['Warfront', () => createWarfrontPeerHost('Ann', host), () => joinWarfrontPeerRoom('ROOM', 'Bob', guest)],
   ['Hit, Stay', () => createHitStayPeerHost('Ann', host), () => joinHitStayPeerRoom('ROOM', 'Bob', guest)],
+  ['Code Master', () => createCodeMasterPeerHost('Ann', host), () => joinCodeMasterPeerRoom('ROOM', 'Bob', guest)],
   ['Greedy', () => createGreedyHost('ROOM', 'Ann', host), () => joinGreedyRoom('ROOM', 'Bob', guest)],
 ]
 

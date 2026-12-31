@@ -78,50 +78,18 @@ function Peg({
   )
 }
 
-/** Stable scramble so key-peg holes never line up with code slots. */
-function scrambleMarks(
-  cells: Array<'exact' | 'near' | 'blank'>,
-  seed: number,
-): Array<'exact' | 'near' | 'blank'> {
-  const out = cells.slice()
-  let s = (seed ^ (out.length * 2654435761)) >>> 0
-  for (let i = out.length - 1; i > 0; i--) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
-    const j = s % (i + 1)
-    const tmp = out[i]!
-    out[i] = out[j]!
-    out[j] = tmp
-  }
-  return out
-}
-
-function MarkGrid({
-  exact,
-  near,
-  slots,
-  seed = 0,
-}: {
-  exact: number
-  near: number
-  slots: number
-  seed?: number
-}) {
-  // Counts only — pin placement is scrambled and does not map to code positions.
-  const cells: Array<'exact' | 'near' | 'blank'> = []
-  for (let i = 0; i < exact; i++) cells.push('exact')
-  for (let i = 0; i < near; i++) cells.push('near')
-  while (cells.length < slots) cells.push('blank')
-  const shown = scrambleMarks(cells, seed + exact * 17 + near * 31)
+function MarkGrid({ exact, near }: { exact: number; near: number }) {
+  // Counts only. Black pegs, then white pegs. No hole lines up with a code slot.
   return (
-    <div className="cm-feedback" role="img" aria-label={`${exact} black, ${near} white`}>
-      <div
-        className="cm-marks"
-        style={{ '--cm-mark-cols': Math.ceil(slots / 2) } as CSSProperties}
-        aria-hidden
-      >
-        {shown.map((k, i) => (
-          <span key={i} className={`cm-mark ${k}`} />
+    <div className="cm-feedback" role="img" aria-label={`${exact} black, ${near} white. Key peg order does not match the slots.`}>
+      <div className="cm-marks" aria-hidden>
+        {Array.from({ length: exact }, (_, i) => (
+          <span key={`b${i}`} className="cm-mark exact" />
         ))}
+        {Array.from({ length: near }, (_, i) => (
+          <span key={`w${i}`} className="cm-mark near" />
+        ))}
+        {exact + near === 0 ? <span className="cm-mark blank" /> : null}
       </div>
       <span className="cm-counts" aria-hidden>
         <b>{exact}</b> black · <b>{near}</b> white
@@ -152,7 +120,13 @@ export function CodeMasterBoard({
 }: Props) {
   const me = state.players.find((p) => p.id === localPlayerId)
   const current = state.players[state.current]
-  const myTurn = state.phase === 'play' && current?.id === localPlayerId && !me?.eliminated
+  const duel = state.config.mode === 'duel'
+  const maker = duel ? state.players[state.makerIndex] : undefined
+  const breaker = duel ? state.players[state.makerIndex === 0 ? 1 : 0] : undefined
+  const iAmMaker = Boolean(maker && maker.id === localPlayerId)
+  const settingCode = duel && state.phase === 'setCode' && iAmMaker
+  const myTurn =
+    (state.phase === 'play' && current?.id === localPlayerId && !me?.eliminated) || settingCode
   const { slots, variant, alphabet, maxGuesses, house } = state.config
   const [draft, setDraft] = useState<(CodeMasterSymbol | null)[]>(() => emptyDraft(slots))
   const [active, setActive] = useState(0)
@@ -173,7 +147,7 @@ export function CodeMasterBoard({
   useEffect(() => {
     setDraft(emptyDraft(slots))
     setActive(0)
-  }, [state.startedAt, slots])
+  }, [state.startedAt, state.round, state.phase, slots])
 
   useEffect(() => {
     if (state.phase !== 'gameEnd') {
@@ -182,7 +156,7 @@ export function CodeMasterBoard({
     }
     if (recordedEndRef.current === state.startedAt) return
     recordedEndRef.current = state.startedAt
-    if (state.winnerId !== localPlayerId || myScore.points <= 0 || !me) return
+    if (duel || state.winnerId !== localPlayerId || myScore.points <= 0 || !me) return
     setHighScores(
       recordCodeMasterHighScore({
         name: me.name,
@@ -194,7 +168,7 @@ export function CodeMasterBoard({
         matchId: state.startedAt,
       }),
     )
-  }, [state.phase, state.startedAt, state.winnerId, state.config, localPlayerId, myScore, me])
+  }, [state.phase, state.startedAt, state.winnerId, state.config, localPlayerId, myScore, me, duel])
 
   // Keep draft length in sync if variant changes via new match
   const draftSlots = useMemo(() => {
@@ -202,10 +176,11 @@ export function CodeMasterBoard({
     return Array.from({ length: slots }, (_, i) => draft[i] ?? null)
   }, [draft, slots])
 
-  const viewer = me ?? state.players[0]!
+  const viewer = duel ? (breaker ?? me ?? state.players[0]!) : (me ?? state.players[0]!)
   const used = viewer.guesses.length
   const last = viewer.guesses[used - 1]
-  const canDraft = state.phase === 'play' && Boolean(me) && !me?.eliminated && used < maxGuesses
+  const canDraft =
+    settingCode || (state.phase === 'play' && Boolean(me) && !me?.eliminated && used < maxGuesses && (!duel || !iAmMaker))
   const filled = draftSlots.filter(Boolean).length
   const ready = myTurn && filled === slots
 
@@ -243,7 +218,7 @@ export function CodeMasterBoard({
   const submit = () => {
     if (!ready) return
     onMove({
-      type: 'submitGuess',
+      type: settingCode ? 'submitCode' : 'submitGuess',
       playerId: localPlayerId,
       code: draftSlots as CodeMasterSymbol[],
     })
@@ -285,8 +260,10 @@ export function CodeMasterBoard({
   })
 
   const over = state.phase === 'gameEnd'
+  const roundOver = state.phase === 'roundEnd'
   const winner = state.players.find((p) => p.id === state.winnerId)
   const won = state.winnerId === localPlayerId
+  const secretOpen = over || roundOver || (duel && iAmMaker && state.secret.length === slots)
   const stake = breakerMatchScore({
     cracked: true,
     guessesUsed: used + 1,
@@ -297,9 +274,15 @@ export function CodeMasterBoard({
 
   const status = over
     ? 'Match finished'
-    : myTurn
-      ? `Your turn · guess ${used + 1} of ${maxGuesses}`
-      : `${current?.name ?? 'Another player'} is guessing…`
+    : roundOver
+      ? 'Round over — the code is revealed.'
+      : settingCode
+        ? 'Set the secret code.'
+        : duel && state.phase === 'setCode'
+          ? `${maker?.name ?? 'The code maker'} is setting the code…`
+          : myTurn
+            ? `Your turn · guess ${used + 1} of ${maxGuesses}`
+            : `${current?.name ?? 'Another player'} is guessing…`
 
   return (
     <div className={`cm-root cm-${variant}`}>
@@ -327,10 +310,10 @@ export function CodeMasterBoard({
           aria-label="Your guess board"
           style={{ '--cm-rows': maxGuesses, '--cm-slots': slots } as CSSProperties}
         >
-          <div className={`cm-secret${over ? ' is-open' : ''}`}>
+          <div className={`cm-secret${secretOpen ? ' is-open' : ''}`}>
             <span aria-hidden />
             <div className="cm-pegs">
-              {over
+              {secretOpen
                 ? state.secret.map((s, i) => <Peg key={i} symbol={s} variant={variant} />)
                 : Array.from({ length: slots }, (_, i) => (
                     <span key={i} className="cm-peg is-covered" aria-hidden>
@@ -338,7 +321,7 @@ export function CodeMasterBoard({
                     </span>
                   ))}
             </div>
-            <span className="cm-label">{over ? 'Secret code' : 'Hidden code'}</span>
+            <span className="cm-label">{secretOpen ? 'Secret code' : 'Hidden code'}</span>
           </div>
 
           <ol className="cm-rows">
@@ -369,7 +352,7 @@ export function CodeMasterBoard({
                     ))}
                   </div>
                   {g ? (
-                    <MarkGrid exact={g.exact} near={g.near} slots={slots} seed={gi + 1} />
+                    <MarkGrid exact={g.exact} near={g.near} />
                   ) : (
                     <span className="cm-row-note">{isNext ? 'Next guess' : ''}</span>
                   )}
@@ -380,18 +363,43 @@ export function CodeMasterBoard({
         </section>
 
         <section className="cm-console" aria-label={over ? 'Match result' : 'Build your guess'}>
-          {over ? (
-            <div className={`cm-result${won ? ' is-win' : ''}`}>
-              <span className="cm-label">Match over</span>
-              <h3>{won ? 'Code cracked!' : winner ? `${winner.name} won` : 'Out of guesses'}</h3>
+          {over || roundOver ? (
+            <div className={`cm-result${won || (duel && (state.scores[me?.seat ?? 0] ?? 0) > 0) ? ' is-win' : ''}`}>
+              <span className="cm-label">{roundOver ? 'Round over' : 'Match over'}</span>
+              <h3>
+                {duel
+                  ? roundOver
+                    ? state.roundScore?.cracked
+                      ? 'Code cracked'
+                      : 'Code held'
+                    : winner
+                      ? `${winner.name} wins`
+                      : 'Tie'
+                  : won
+                    ? 'Code cracked!'
+                    : winner
+                      ? `${winner.name} won`
+                      : 'Out of guesses'}
+              </h3>
               <p className="cm-result-copy">
-                {won
-                  ? `You solved it on guess ${used} of ${maxGuesses}.`
-                  : winner
-                    ? `${winner.name} solved it in ${winner.guesses.length} guess${winner.guesses.length === 1 ? '' : 'es'}.`
-                    : 'The secret code is revealed at the top of the board.'}
+                {duel && state.roundScore
+                  ? `${state.players.find((p) => p.id === state.roundScore?.breakerId)?.name ?? 'Breaker'} ${state.roundScore.breakerPoints} · ${state.players.find((p) => p.id === state.roundScore?.makerId)?.name ?? 'Maker'} ${state.roundScore.makerPoints}. Complexity ${state.roundScore.complexity}.`
+                  : won
+                    ? `You solved it on guess ${used} of ${maxGuesses}.`
+                    : winner
+                      ? `${winner.name} solved it in ${winner.guesses.length} guess${winner.guesses.length === 1 ? '' : 'es'}.`
+                      : 'The secret code is revealed at the top of the board.'}
               </p>
-              {won && myScore.points > 0 ? (
+              {duel ? (
+                <div className="cm-score">
+                  <strong>
+                    {(state.scores[0] ?? 0).toLocaleString()} – {(state.scores[1] ?? 0).toLocaleString()}
+                  </strong>
+                  <span>
+                    {state.players[0]?.name} · {state.players[1]?.name}
+                  </span>
+                </div>
+              ) : won && myScore.points > 0 ? (
                 <div className="cm-score">
                   <strong>{myScore.points.toLocaleString()}</strong>
                   <span>
@@ -402,8 +410,19 @@ export function CodeMasterBoard({
               ) : (
                 <p className="cm-hint">No score this match. Crack the code to post one.</p>
               )}
+              {roundOver ? (
+                <div className="cm-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => onMove({ type: 'nextRound', playerId: localPlayerId })}
+                  >
+                    Next round
+                  </button>
+                </div>
+              ) : null}
               <div className="cm-actions">
-                {onNewMatch ? (
+                {over && onNewMatch ? (
                   <button type="button" className="primary" onClick={onNewMatch}>
                     New match
                   </button>
@@ -418,9 +437,9 @@ export function CodeMasterBoard({
           ) : canDraft ? (
             <div className="cm-draft">
               <div className="cm-console-head">
-                <h3>Guess {used + 1}</h3>
+                <h3>{settingCode ? 'Set the code' : `Guess ${used + 1}`}</h3>
                 <span className="cm-stake">
-                  Worth <b>{stake.toLocaleString()}</b> if cracked
+                  {settingCode ? 'The breaker will not see this' : <>Worth <b>{stake.toLocaleString()}</b> if cracked</>}
                 </span>
               </div>
 
@@ -485,7 +504,7 @@ export function CodeMasterBoard({
 
               <div className="cm-actions">
                 <button type="button" className="primary" disabled={!ready} onClick={submit}>
-                  {myTurn ? 'Submit guess' : 'Wait for your turn'}
+                  {settingCode ? 'Lock the code' : myTurn ? 'Submit guess' : 'Wait for your turn'}
                 </button>
                 <button type="button" disabled={!last} onClick={reuseLast}>
                   Reuse last
@@ -502,8 +521,14 @@ export function CodeMasterBoard({
             </div>
           ) : (
             <div className="cm-result">
-              <h3>No guesses left</h3>
-              <p className="cm-result-copy">The other players are finishing their boards.</p>
+              <h3>{duel && state.phase === 'setCode' ? 'Waiting for the code' : 'No guesses left'}</h3>
+              <p className="cm-result-copy">
+                {duel && state.phase === 'setCode'
+                  ? `${maker?.name ?? 'The code maker'} is choosing the secret.`
+                  : duel
+                    ? `${breaker?.name ?? 'The breaker'} is guessing.`
+                    : 'The other players are finishing their boards.'}
+              </p>
             </div>
           )}
 
@@ -520,16 +545,16 @@ export function CodeMasterBoard({
                 <b>White</b> right symbol, wrong slot
               </span>
             </span>
-            <span className="cm-legend-note">Key pegs are counts. Their order does not match the slots.</span>
+            <span className="cm-legend-note">Black pegs first, then white. They are counts. No peg sits in a code slot.</span>
           </div>
         </section>
 
         <aside className="cm-side">
-          <h3 className="cm-label">{state.players.length > 1 ? 'Race' : 'Player'}</h3>
+          <h3 className="cm-label">{duel ? 'Duel' : state.players.length > 1 ? 'Race' : 'Player'}</h3>
           <ul className="cm-scores">
             {state.players.map((p, idx) => {
               const best = p.guesses.reduce((m, g) => Math.max(m, g.exact), 0)
-              const turn = idx === state.current && state.phase === 'play'
+              const turn = idx === state.current && (state.phase === 'play' || state.phase === 'setCode')
               return (
                 <li
                   key={p.id}
@@ -558,40 +583,43 @@ export function CodeMasterBoard({
                     <i style={{ width: `${(p.guesses.length / maxGuesses) * 100}%` }} />
                   </div>
                   <span>
-                    {p.guesses.length}/{maxGuesses} guesses
-                    {p.guesses.length > 0 ? ` · best ${best} black` : ''}
+                    {duel
+                      ? `${state.scores[idx] ?? 0} pts · ${idx === state.makerIndex ? 'maker' : 'breaker'}`
+                      : `${p.guesses.length}/${maxGuesses} guesses${p.guesses.length > 0 ? ` · best ${best} black` : ''}`}
                   </span>
                 </li>
               )
             })}
           </ul>
 
-          <div className="cm-hi">
-            <h3 className="cm-label">High scores</h3>
-            <p className="cm-hi-note">
-              {codeMasterVariantLabel(variant)}
-              {house.allowDuplicates ? ' · repeats on' : ' · no repeats'}
-            </p>
-            {highScores.length === 0 ? (
-              <p className="cm-hi-empty">Crack a code to post a score.</p>
-            ) : (
-              <ol className="cm-hi-list">
-                {highScores.map((e, i) => (
-                  <li
-                    key={`${e.at}-${e.score}-${i}`}
-                    className={over && e.matchId === state.startedAt ? 'is-new' : ''}
-                  >
-                    <span className="cm-hi-rank">{i + 1}</span>
-                    <span className="cm-hi-name">{e.name}</span>
-                    <span className="cm-hi-pts">{e.score.toLocaleString()}</span>
-                    <span className="cm-hi-meta">
-                      {e.guesses}/{e.maxGuesses}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
+          {duel ? null : (
+            <div className="cm-hi">
+              <h3 className="cm-label">High scores</h3>
+              <p className="cm-hi-note">
+                {codeMasterVariantLabel(variant)}
+                {house.allowDuplicates ? ' · repeats on' : ' · no repeats'}
+              </p>
+              {highScores.length === 0 ? (
+                <p className="cm-hi-empty">Crack a code to post a score.</p>
+              ) : (
+                <ol className="cm-hi-list">
+                  {highScores.map((e, i) => (
+                    <li
+                      key={`${e.at}-${e.score}-${i}`}
+                      className={over && e.matchId === state.startedAt ? 'is-new' : ''}
+                    >
+                      <span className="cm-hi-rank">{i + 1}</span>
+                      <span className="cm-hi-name">{e.name}</span>
+                      <span className="cm-hi-pts">{e.score.toLocaleString()}</span>
+                      <span className="cm-hi-meta">
+                        {e.guesses}/{e.maxGuesses}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
         </aside>
       </div>
     </div>

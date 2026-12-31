@@ -81,3 +81,53 @@ export function breakerScoreLabel(b: BreakerScoreBreakdown): string {
   const bonus = b.noDupBonus > 0 ? ` +${b.noDupBonus} no-dup` : ''
   return `${b.points} pts (${b.guessesUsed}/${b.maxGuesses} guesses${bonus})`
 }
+
+/** Harder codes: more distinct symbols, repeats, longer boards, and a larger alphabet. */
+export function codeComplexity(
+  secret: string[],
+  slots: number,
+  alphabetSize: number,
+): number {
+  const distinct = new Set(secret).size
+  const repeats = Math.max(0, secret.length - distinct)
+  return distinct * 20 + repeats * 30 + slots * 10 + alphabetSize * 5
+}
+
+export type DuelRoundScore = {
+  breakerPoints: number
+  makerPoints: number
+  complexity: number
+  guessesUsed: number
+  cracked: boolean
+}
+
+/**
+ * Duel round:
+ * Breaker scores the usual crack points plus the code's complexity.
+ * Maker scores for each guess the breaker needed, or a full-board bonus if the code survives,
+ * plus the same complexity.
+ */
+export function duelRoundScore(opts: {
+  cracked: boolean
+  guessesUsed: number
+  maxGuesses: number
+  variant: CodeMasterVariant
+  allowDuplicates: boolean
+  secret: string[]
+  slots: number
+  alphabetSize: number
+}): DuelRoundScore {
+  const complexity = codeComplexity(opts.secret, opts.slots, opts.alphabetSize)
+  const breaker = breakerMatchScore(opts)
+  const guessesUsed = Math.max(0, Math.floor(opts.guessesUsed))
+  const makerPoints = opts.cracked
+    ? guessesUsed * 25 + complexity
+    : opts.maxGuesses * 40 + complexity
+  return {
+    breakerPoints: breaker.points > 0 ? breaker.points + complexity : 0,
+    makerPoints,
+    complexity,
+    guessesUsed,
+    cracked: opts.cracked,
+  }
+}

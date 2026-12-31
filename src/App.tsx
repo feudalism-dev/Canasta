@@ -143,6 +143,11 @@ import { startRowShamBoSolo, type RowShamBoLocalSession } from './ui/rowshamboLo
 import { startBattleFleetSolo, type BattleFleetLocalSession } from './ui/battlefleetLocalSession'
 import { startWarfrontSolo, type WarfrontLocalSession } from './ui/warfrontLocalSession'
 import { startCodeMasterSolo, type CodeMasterLocalSession } from './ui/codemasterLocalSession'
+import {
+  createCodeMasterPeerHost,
+  joinCodeMasterPeerRoom,
+  type CodeMasterPeerSession,
+} from './net/codemasterPeerSession'
 import { createHitStayPeerHost, joinHitStayPeerRoom, type HitStayPeerSession } from './net/hitstayPeerSession'
 import { startHitStaySolo, type HitStayLocalSession } from './ui/hitstayLocalSession'
 import {
@@ -310,6 +315,7 @@ function AppInner() {
     useState<CodeMasterHouse>({ ...DEFAULT_CODEMASTER_HOUSE })
   const [codemasterPlay, setCodemasterPlay] = useState(urlPlayCodeMaster)
   const [codemasterLocal, setCodemasterLocal] = useState<CodeMasterLocalSession | null>(null)
+  const [codemasterPeer, setCodemasterPeer] = useState<CodeMasterPeerSession | null>(null)
   const [codemasterError, setCodemasterError] = useState<string | null>(null)
   const [hitstayPlayerCount, setHitstayPlayerCount] = useState(2)
   const [hitstayExtraBot, setHitstayExtraBot] = useState(false)
@@ -460,7 +466,7 @@ function AppInner() {
       Boolean(warfrontLocal) ||
       Boolean(warfrontPeer)
     const codemasterUi =
-      family === 'codemaster' || codemasterPlay || Boolean(codemasterLocal)
+      family === 'codemaster' || codemasterPlay || Boolean(codemasterLocal) || Boolean(codemasterPeer)
     const hitstayUi = family === 'hitstay' || hitstayPlay || Boolean(hitstayLocal) || Boolean(hitstayPeer)
     const hideCanastaChrome =
       rummyUi ||
@@ -564,6 +570,7 @@ function AppInner() {
               warfrontPeer?.state ||
               codemasterPlay ||
               codemasterLocal ||
+              codemasterPeer?.state ||
               hitstayPlay ||
               hitstayLocal ||
               hitstayPeer?.state ||
@@ -608,6 +615,7 @@ function AppInner() {
         warfrontLocal ||
         warfrontPeer?.state ||
         codemasterLocal ||
+        codemasterPeer?.state ||
         hitstayLocal ||
         hitstayPeer?.state ||
         greedyLocal ||
@@ -639,6 +647,7 @@ function AppInner() {
     warfrontLocal,
     warfrontPeer?.state,
     codemasterLocal,
+    codemasterPeer,
     hitstayLocal,
     hitstayPeer?.state,
     greedyLocal,
@@ -765,6 +774,11 @@ function AppInner() {
   }, [codemasterLocal])
 
   useEffect(() => {
+    if (!codemasterPeer) return
+    return codemasterPeer.onChange(() => setTick((t) => t + 1))
+  }, [codemasterPeer])
+
+  useEffect(() => {
     if (!greedyLocal) return
     return greedyLocal.onChange(() => setTick((t) => t + 1))
   }, [greedyLocal])
@@ -826,6 +840,12 @@ function AppInner() {
     setRowshamboPlayerCount(rowshamboPeer.playerCount)
     setRowshamboPlayTo(rowshamboPeer.playTo)
   }, [rowshamboPeer, tick])
+
+  useEffect(() => {
+    if (!codemasterPeer || codemasterPeer.isHost) return
+    setCodemasterVariant(codemasterPeer.variant)
+    setCodemasterHouse(codemasterPeer.house)
+  }, [codemasterPeer, tick])
 
   useEffect(() => {
     if (!battlefleetPeer || battlefleetPeer.isHost) return
@@ -943,11 +963,16 @@ function AppInner() {
   useEffect(() => () => hitStayTable.reset(), [hitstayLocal, hitstayPeer])
 
   useEffect(() => {
-    if (!codemasterLocal || !tableHud || !slBoot?.slCap) return
-    const s = codemasterLocal.state
-    codeMasterTable.sync(s, slBoot, s.players[codemasterLocal.localIndex]?.id)
-  }, [tick, codemasterLocal, slBoot, tableHud])
-  useEffect(() => () => codeMasterTable.reset(), [codemasterLocal])
+    const local = codemasterLocal
+    const peer = codemasterPeer
+    const s = local?.state ?? peer?.state
+    if (!s || !tableHud || !slBoot?.slCap || (!local && !peer?.isHost)) return
+    const localId = local
+      ? s.players[local.localIndex]?.id
+      : s.players[peer?.localIndex ?? 0]?.id
+    codeMasterTable.sync(s, slBoot, localId)
+  }, [tick, codemasterLocal, codemasterPeer, slBoot, tableHud])
+  useEffect(() => () => codeMasterTable.reset(), [codemasterLocal, codemasterPeer])
 
   useEffect(() => {
     const rowshamboState = rowshamboLocal?.state ?? rowshamboPeer?.state
@@ -986,7 +1011,7 @@ function AppInner() {
       liveMatch(rowshamboLocal, rowshamboPeer, rowShamBoFacts) ??
       liveMatch(battlefleetLocal, battlefleetPeer, battleFleetFacts) ??
       liveMatch(warfrontLocal, warfrontPeer, warfrontFacts) ??
-      liveMatch(codemasterLocal, null, codeMasterFacts) ??
+      liveMatch(codemasterLocal, codemasterPeer, codeMasterFacts) ??
       liveMatch(hitstayLocal, hitstayPeer, hitStayFacts) ??
       liveMatch(greedyLocal, greedyPeer, greedyFacts) ??
       liveMatch(dominoLocal, dominoPeer, dominoFacts)
@@ -1016,6 +1041,7 @@ function AppInner() {
     warfrontLocal,
     warfrontPeer,
     codemasterLocal,
+    codemasterPeer,
     hitstayLocal,
     hitstayPeer,
     greedyLocal,
@@ -1045,6 +1071,7 @@ function AppInner() {
     warfrontLocal,
     warfrontPeer,
     codemasterLocal,
+    codemasterPeer,
     hitstayLocal,
     hitstayPeer,
     greedyLocal,
@@ -1099,6 +1126,8 @@ function AppInner() {
     battlefleetLocal?.destroy()
     battlefleetPeer?.destroy()
     codemasterLocal?.destroy()
+    codemasterPeer?.destroy()
+    setCodemasterPeer(null)
     hitstayLocal?.destroy()
     hitstayPeer?.destroy()
     setHitstayPeer(null)
@@ -1684,6 +1713,8 @@ function AppInner() {
     battlefleetLocal?.destroy()
     leaveMp(battlefleetPeer)
     codemasterLocal?.destroy()
+    leaveMp(codemasterPeer)
+    setCodemasterPeer(null)
     hitstayLocal?.destroy()
     leaveMp(hitstayPeer)
     setHitstayPeer(null)
@@ -1750,6 +1781,7 @@ function AppInner() {
       battlefleetPeer ||
       warfrontPeer ||
       hitstayPeer ||
+      codemasterPeer ||
       greedyPeer ||
       dominoPeer
     ) {
@@ -1769,6 +1801,7 @@ function AppInner() {
     battlefleetPeer?.abandonedBy ||
     warfrontPeer?.abandonedBy ||
     hitstayPeer?.abandonedBy ||
+    codemasterPeer?.abandonedBy ||
     greedyPeer?.abandonedBy ||
     dominoPeer?.abandonedBy ||
     null
@@ -1882,6 +1915,7 @@ function AppInner() {
     !battlefleetPeer?.state &&
     !warfrontLocal &&
     !warfrontPeer?.state &&
+    !codemasterPeer?.state &&
     !hitstayPeer?.state &&
     !greedyPeer?.state &&
     !dominoPeer?.state
@@ -2048,12 +2082,18 @@ function AppInner() {
           setWarfrontDifficulty(d)
           warfrontPeer?.setDifficulty(d)
         }}
-        codemasterVariant={codemasterVariant}
-        onCodemasterVariant={setCodemasterVariant}
+        codemasterVariant={codemasterPeer && !codemasterPeer.isHost ? codemasterPeer.variant : codemasterVariant}
+        onCodemasterVariant={(v) => {
+          setCodemasterVariant(v)
+          codemasterPeer?.setVariant(v)
+        }}
         codemasterPlayerCount={codemasterPlayerCount}
         onCodemasterPlayerCount={setCodemasterPlayerCount}
-        codemasterHouse={codemasterHouse}
-        onCodemasterHouse={setCodemasterHouse}
+        codemasterHouse={codemasterPeer && !codemasterPeer.isHost ? codemasterPeer.house : codemasterHouse}
+        onCodemasterHouse={(h) => {
+          setCodemasterHouse(h)
+          codemasterPeer?.setHouse(h)
+        }}
         hitstayPlayerCount={hitstayPlayerCount}
         onHitstayPlayerCount={setHitstayPlayerCount}
         hitstayExtraBot={hitstayExtraBot}
@@ -2096,6 +2136,8 @@ function AppInner() {
           yotsyPeer?.destroy()
           rowshamboPeer?.destroy()
           battlefleetPeer?.destroy()
+          codemasterPeer?.destroy()
+          setCodemasterPeer(null)
           hitstayPeer?.destroy()
           setHitstayPeer(null)
           greedyPeer?.destroy()
@@ -2123,6 +2165,21 @@ function AppInner() {
               bots: dominoBots,
             })
             setDominoPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
+          if (family === 'codemaster' || resolveTableFamily(st.family) === 'codemaster') {
+            const session = await createCodeMasterPeerHost(name, {
+              roomCode,
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+              variant: codemasterVariant,
+              house: codemasterHouse,
+            })
+            setCodemasterPeer(session)
+            setCodemasterLocal(null)
             setPeer(null)
             setLocal(null)
             slMatchKind.current = 'mp'
@@ -2386,6 +2443,8 @@ function AppInner() {
           yotsyPeer?.destroy()
           rowshamboPeer?.destroy()
           battlefleetPeer?.destroy()
+          codemasterPeer?.destroy()
+          setCodemasterPeer(null)
           hitstayPeer?.destroy()
           setHitstayPeer(null)
           greedyPeer?.destroy()
@@ -2409,6 +2468,18 @@ function AppInner() {
               seat: slBoot.seat,
             })
             setDominoPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
+          if (family === 'codemaster' || resolveTableFamily(st.family) === 'codemaster') {
+            const session = await joinCodeMasterPeerRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setCodemasterPeer(session)
+            setCodemasterLocal(null)
             setPeer(null)
             setLocal(null)
             slMatchKind.current = 'mp'
@@ -2626,6 +2697,8 @@ function AppInner() {
             greedyPeer?.startMatch(occupants)
           } else if (family === 'dominoes') {
             dominoPeer?.startMatch(occupants)
+          } else if (family === 'codemaster') {
+            codemasterPeer?.startMatch(occupants)
           } else if (family === 'hitstay') {
             hitstayPeer?.startMatch(occupants)
           } else if (family === 'warfront') {
@@ -2663,6 +2736,8 @@ function AppInner() {
           battlefleetPeer?.destroy()
           warfrontPeer?.destroy()
           setWarfrontPeer(null)
+          codemasterPeer?.destroy()
+          setCodemasterPeer(null)
           hitstayPeer?.destroy()
           setHitstayPeer(null)
           greedyPeer?.destroy()
@@ -2693,6 +2768,8 @@ function AppInner() {
           battlefleetPeer?.destroy()
           warfrontPeer?.destroy()
           setWarfrontPeer(null)
+          codemasterPeer?.destroy()
+          setCodemasterPeer(null)
           hitstayPeer?.destroy()
           setHitstayPeer(null)
           greedyPeer?.destroy()
@@ -2714,6 +2791,7 @@ function AppInner() {
         peerHasState={Boolean(
           dominoPeer?.state ||
           greedyPeer?.state ||
+          codemasterPeer?.state ||
           hitstayPeer?.state ||
           peer?.state ||
             rummyPeer?.state ||
@@ -2737,6 +2815,8 @@ function AppInner() {
           yotsyPeer?.destroy()
           rowshamboPeer?.destroy()
           battlefleetPeer?.destroy()
+          codemasterPeer?.destroy()
+          setCodemasterPeer(null)
           hitstayPeer?.destroy()
           setHitstayPeer(null)
           greedyPeer?.destroy()
@@ -2760,6 +2840,18 @@ function AppInner() {
               seat: slBoot.seat,
             })
             setDominoPeer(session)
+            setPeer(null)
+            setLocal(null)
+            slMatchKind.current = 'mp'
+            return
+          }
+          if (family === 'codemaster') {
+            const session = await joinCodeMasterPeerRoom(roomCode, name, {
+              avatarUid: slBoot.uid,
+              seat: slBoot.seat,
+            })
+            setCodemasterPeer(session)
+            setCodemasterLocal(null)
             setPeer(null)
             setLocal(null)
             slMatchKind.current = 'mp'
@@ -2964,6 +3056,7 @@ function AppInner() {
         peerRoomCode={
           greedyPeer?.roomCode ||
           dominoPeer?.roomCode ||
+          codemasterPeer?.roomCode ||
           hitstayPeer?.roomCode ||
           battlefleetPeer?.roomCode ||
           warfrontPeer?.roomCode ||
@@ -2979,6 +3072,7 @@ function AppInner() {
         peerSeats={
           greedyPeer?.seats ||
           dominoPeer?.seats ||
+          codemasterPeer?.seats ||
           hitstayPeer?.seats ||
           battlefleetPeer?.seats ||
           warfrontPeer?.seats ||
@@ -2994,6 +3088,7 @@ function AppInner() {
         isPeerHost={
           greedyPeer?.isHost ??
           dominoPeer?.isHost ??
+          codemasterPeer?.isHost ??
           hitstayPeer?.isHost ??
           battlefleetPeer?.isHost ??
           warfrontPeer?.isHost ??
@@ -3009,6 +3104,7 @@ function AppInner() {
         onPeerReadyToggle={(ready) => {
           greedyPeer?.setReady(ready)
           dominoPeer?.setReady(ready)
+          codemasterPeer?.setReady(ready)
           hitstayPeer?.setReady(ready)
           battlefleetPeer?.setReady(ready)
           warfrontPeer?.setReady(ready)
@@ -3134,23 +3230,46 @@ function AppInner() {
     )
   }
 
-  if (codemasterLocal || (codemasterPlay && screen === 'game')) {
-    if (codemasterLocal?.state) {
-      const localId =
-        codemasterLocal.state.players[codemasterLocal.localIndex]?.id ?? 'p0'
+  if (codemasterPeer?.state || codemasterLocal || (codemasterPlay && screen === 'game')) {
+    const duel = codemasterPeer?.state ? codemasterPeer : null
+    const solo = duel ? null : codemasterLocal
+    if (duel?.state || solo?.state) {
+      const view = duel?.state ?? solo!.state
+      const localIndex = duel ? duel.localIndex : solo!.localIndex
+      const localId = view.players[localIndex]?.id ?? 'p0'
       return wrap(
         <CodeMasterBoard
-          state={codemasterLocal.state}
+          state={view}
           localPlayerId={localId}
-          error={codemasterError}
-          onNewMatch={() => {
-            codemasterLocal.newMatch()
-            setCodemasterError(null)
-            setTick((t) => t + 1)
-          }}
+          error={
+            codemasterError ||
+            (duel &&
+            !duel.isHost &&
+            duel.status &&
+            duel.status !== 'Match started' &&
+            duel.status !== 'Joining…' &&
+            !duel.status.startsWith('Room ')
+              ? duel.status
+              : null)
+          }
+          onNewMatch={
+            duel
+              ? duel.isHost
+                ? () => {
+                    duel.newMatch()
+                    setCodemasterError(null)
+                    setTick((t) => t + 1)
+                  }
+                : undefined
+              : () => {
+                  solo!.newMatch()
+                  setCodemasterError(null)
+                  setTick((t) => t + 1)
+                }
+          }
           onLeave={() => void leaveToMenu(true)}
           onMove={(move) => {
-            const res = codemasterLocal.submit(move)
+            const res = duel ? duel.submit(move) : solo!.submit(move)
             if (!res.ok) setCodemasterError(res.error)
             else setCodemasterError(null)
             setTick((t) => t + 1)

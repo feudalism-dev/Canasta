@@ -80,6 +80,7 @@ export function codeMasterConfig(
       maxGuesses: 12,
       alphabet: [...DELUXE_COLORS],
       house: resolvedHouse,
+      mode: 'race',
     }
   }
   if (variant === 'cipher') {
@@ -90,6 +91,7 @@ export function codeMasterConfig(
       maxGuesses: 12,
       alphabet: [...CIPHER_ALPHABET],
       house: resolvedHouse,
+      mode: 'race',
     }
   }
   if (variant === 'digits') {
@@ -100,6 +102,7 @@ export function codeMasterConfig(
       maxGuesses: 12,
       alphabet: [...DIGIT_ALPHABET],
       house: resolvedHouse,
+      mode: 'race',
     }
   }
   return {
@@ -109,6 +112,7 @@ export function codeMasterConfig(
     maxGuesses: 10,
     alphabet: [...CLASSIC_COLORS],
     house: resolvedHouse,
+    mode: 'race',
   }
 }
 

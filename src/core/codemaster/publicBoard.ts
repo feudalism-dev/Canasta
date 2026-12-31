@@ -47,13 +47,14 @@ const decodeCode = (raw: string): CodeMasterSymbol[] =>
 /** Everyone cracks the same code, so rivals' guesses show only their black and white counts until the end. */
 export function codeMasterPublicBoardFromState(s: CodeMasterState): CodeMasterPublicBoard {
   const over = s.phase === 'gameEnd'
+  const reveal = over || s.phase === 'roundEnd'
   return {
     variant: s.config.variant,
     slots: s.config.slots,
     maxGuesses: s.config.maxGuesses,
     over,
     currentSeat: s.players[s.current]?.seat ?? 0,
-    secret: over ? s.secret : null,
+    secret: reveal && s.secret.length ? s.secret : null,
     message: clipWire(s.lastMessage, 72),
     players: s.players.map((p) => ({
       name: clipWire(p.name, 16),

@@ -78,8 +78,8 @@ export function CodeMasterSetup({
       ) : null}
       <p className="cm-setup-rules">
         Black key pegs count right symbols in the right slot. White key pegs count right symbols in
-        the wrong slot. Key peg order does not match the slots. Faster cracks score higher on the
-        local high-score board.
+        the wrong slot. Key peg order does not match the slots. With two players, one sets the code
+        and the other breaks it, then they swap. A faster crack and a harder code both score more.
       </p>
     </div>
   )
